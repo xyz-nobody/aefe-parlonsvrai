@@ -125,7 +125,7 @@ p {
 
 .hero-grid {
   display:grid;
-  grid-template-columns:minmax(0, .94fr) minmax(0, 1.12fr);
+  grid-template-columns:minmax(0, .89fr) minmax(0, 1.17fr);
   align-items:center;
   gap:clamp(1.4rem,3.5vw,3.8rem);
   padding-block:clamp(3rem,6.5vw,6rem);
@@ -173,7 +173,7 @@ p {
   margin:0;
   justify-self:end;
   width:100%;
-  max-width:640px;
+  max-width:668px;
   background:#fff;
   padding:clamp(.45rem,1.2vw,1rem);
   border-radius:.85rem;
@@ -339,6 +339,10 @@ button:disabled {
 .band h2 {
   font-size:1.65rem;
   color:white;
+}
+
+.band p + p {
+  margin-top:.65rem;
 }
 
 .band p {
