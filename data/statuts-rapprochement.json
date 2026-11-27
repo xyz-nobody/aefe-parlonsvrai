@@ -1,0 +1,192 @@
+{
+  "annexes_rows": 225,
+  "active_coverage": {
+    "direct": 63,
+    "convention": 134,
+    "unknown": 441
+  },
+  "unmatched": [
+    {
+      "status": "direct",
+      "name": "Lycée international Alexandre-Dumas",
+      "alias": "",
+      "city": "Alger",
+      "country": "Algérie"
+    },
+    {
+      "status": "direct",
+      "name": "Annexe d'Oran",
+      "alias": "",
+      "city": "Oran",
+      "country": "Algérie"
+    },
+    {
+      "status": "direct",
+      "name": "Annexe d'Annaba",
+      "alias": "",
+      "city": "Annaba",
+      "country": "Algérie"
+    },
+    {
+      "status": "direct",
+      "name": "Centre d'appui à la réouverture des établissements d'enseignement français de Côte d'Ivoire",
+      "alias": "",
+      "city": "Abidjan",
+      "country": "Côte d'Ivoire"
+    },
+    {
+      "status": "direct",
+      "name": "Lycée Louis-Massignon",
+      "alias": "",
+      "city": "Abou Dhabi",
+      "country": "Emirats arabes unis"
+    },
+    {
+      "status": "direct",
+      "name": "Ecole de Saint-Exupéry",
+      "alias": "",
+      "city": "Madrid",
+      "country": "Espagne"
+    },
+    {
+      "status": "direct",
+      "name": "Ecole française de Naples Alexandre-Dumas",
+      "alias": "",
+      "city": "Naples",
+      "country": "Italie"
+    },
+    {
+      "status": "direct",
+      "name": "Ecole primaire française B, Ampandrianomby, et son annexe l'école primaire française D à Ivandry",
+      "alias": "",
+      "city": "Tananarive",
+      "country": "Madagascar"
+    },
+    {
+      "status": "direct",
+      "name": "Ecole Auguste-Renoir",
+      "alias": "",
+      "city": "Marrakech",
+      "country": "Maroc"
+    },
+    {
+      "status": "direct",
+      "name": "Ecole Jean-Jacques-Rousseau",
+      "alias": "",
+      "city": "Meknès",
+      "country": "Maroc"
+    },
+    {
+      "status": "direct",
+      "name": "Ecole Adrien Berchet",
+      "alias": "",
+      "city": "Tanger",
+      "country": "Maroc"
+    },
+    {
+      "status": "convention",
+      "name": "Ecole française de Sarrebruck et Dilling",
+      "alias": "",
+      "city": "Sarrebruck et Dilling",
+      "country": "Allemagne"
+    },
+    {
+      "status": "convention",
+      "name": "Collège Stanislas, annexe de Québec",
+      "alias": "",
+      "city": "Sillery",
+      "country": "Canada"
+    },
+    {
+      "status": "convention",
+      "name": "Lycée Jean-d'Alembert",
+      "alias": "",
+      "city": "Viña del Mar, Valparaiso",
+      "country": "Chili"
+    },
+    {
+      "status": "convention",
+      "name": "Shanghai Yangpu French School",
+      "alias": "Lycée français de Shanghai site de Yangpu",
+      "city": "Shanghai",
+      "country": "Chine"
+    },
+    {
+      "status": "convention",
+      "name": "Lycée international français Saint-Exupéry de Brazzaville",
+      "alias": "",
+      "city": "Brazzaville",
+      "country": "Congo (République du)"
+    },
+    {
+      "status": "convention",
+      "name": "Lycée international français Charlemagne",
+      "alias": "Lycée français Charlemagne",
+      "city": "Pointe-Noire",
+      "country": "Congo (République du)"
+    },
+    {
+      "status": "convention",
+      "name": "Lycée français Jules-Verne",
+      "alias": "",
+      "city": "Guatemala City",
+      "country": "Guatemala"
+    },
+    {
+      "status": "convention",
+      "name": "Collège protestant français",
+      "alias": "",
+      "city": "Beyrouth (Koraïthem)",
+      "country": "Liban"
+    },
+    {
+      "status": "convention",
+      "name": "Collège Protestant Français Metn",
+      "alias": "",
+      "city": "Dik El Mehdi",
+      "country": "Liban"
+    },
+    {
+      "status": "convention",
+      "name": "Collège français Sadi-Carnot",
+      "alias": "",
+      "city": "Antsiranana (Diego Suarez)",
+      "country": "Madagascar"
+    },
+    {
+      "status": "convention",
+      "name": "Lycée La-Bourdonnais",
+      "alias": "",
+      "city": "Curepipe",
+      "country": "Maurice (République de)"
+    },
+    {
+      "status": "convention",
+      "name": "Ecole du Nord",
+      "alias": "",
+      "city": "Mapou",
+      "country": "Maurice (République de)"
+    },
+    {
+      "status": "convention",
+      "name": "Lycée des Mascareignes",
+      "alias": "",
+      "city": "Saint-Pierre",
+      "country": "Maurice (République de)"
+    },
+    {
+      "status": "convention",
+      "name": "Lycée Français Anne de Kyïv",
+      "alias": "",
+      "city": "Kyïv",
+      "country": "Ukraine"
+    },
+    {
+      "status": "convention",
+      "name": "Lycée français Jean-Marie-Gustave-Le-Clézio",
+      "alias": "",
+      "city": "Port-Vila",
+      "country": "Vanuatu"
+    }
+  ]
+}

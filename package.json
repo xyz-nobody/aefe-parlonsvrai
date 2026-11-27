@@ -1,0 +1,30 @@
+{
+  "name": "aefe-parlonsvrai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=22.12.0"},
+  "scripts": {
+    "build": "vite build",
+    "check": "tsc --noEmit",
+    "dev": "npm run build && wrangler dev",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "db:local": "wrangler d1 migrations apply DB --local",
+    "deploy": "npm run check && npm run build && wrangler deploy --env production"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.4.0",
+    "libphonenumber-js": "^1.12.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "^4.3.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261127.1",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "^6.0.0",
+    "vite": "8.4.0",
+    "wrangler": "4.168.0"
+  }
+}

@@ -1,0 +1,113 @@
+import { useState } from 'react';
+import { Challenge,Field,Load,Page,Select,WhatsApp,dateLabel,follow,formData,identityCategories,stance,statuses,useData,useMutation,verification,type Row } from './common';
+import { DirectoryImport } from './directory-import';
+import { KpiCards } from './public';
+
+function Password(){
+  const m=useMutation();
+  return <form className="card form" onSubmit={e=>void m.send('/password',formData(e),()=>location.reload())}><h2>Renouveler le mot de passe</h2><Field label="Mot de passe actuel"><input name="current" type="password" autoComplete="current-password" required/></Field><Field label="Nouveau mot de passe (15 caractères minimum)"><input name="next" type="password" autoComplete="new-password" minLength={15} required/></Field><button className="primary" disabled={m.busy}>Enregistrer le mot de passe</button>{m.status}</form>;
+}
+function Logout(){
+  const m=useMutation();
+  return <><button className="secondary" onClick={()=>void m.send('/logout',{},()=>location.assign('/connexion'))}>Se déconnecter</button>{m.status}</>;
+}
+export function SignIn(){
+  const session=useData('/session');
+  const m=useMutation();
+  const [proof,set]=useState(''),[attempt,retry]=useState(0);
+  return <Page title="Connexion professionnelle" intro="Les comptes individuels sont créés par l’équipe après vérification."><Load state={session}>{a=>a&&a.role!=='parent'?<><div className="buttons">{!a.temporary&&<a className="button primary" href={a.role==='admin'?'/administration':'/espace'}>Ouvrir mon espace</a>}<Logout/></div><Password/></>:<form className="card form" onSubmit={e=>void m.send('/login',{...formData(e),proof},()=>session.refresh()).finally(()=>retry(n=>n+1))}><Field label="Identifiant"><input name="username" autoComplete="username" required/></Field><Field label="Mot de passe"><input name="password" type="password" autoComplete="current-password" required/></Field><Field label="Code de l’application d’authentification (administration)"><input name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6}/></Field><Challenge change={set} attempt={attempt}/><button className="primary" disabled={m.busy}>Se connecter</button>{m.status}<WhatsApp message="Bonjour, je souhaite demander ou récupérer mon accès professionnel."/></form>}</Load></Page>;
+}
+export function Professional(){
+  const session=useData('/session');
+  return <Page title="Espace professionnel"><Load state={session}>{a=>!a||!['observer','association'].includes(a.role)||a.temporary?<a href="/connexion">Accéder à la connexion professionnelle</a>:<Workspace role={a.role}/>}</Load></Page>;
+}
+function Workspace({role}:{role:string}){
+  const data=useData('/workspace'), metrics=useData('/workspace/kpis');
+  const m=useMutation();
+  return <><div className="buttons"><a href="/connexion">Gérer mon mot de passe</a><Logout/></div>{role==='observer'&&<p>Lecture seule. Toute mise en relation avec un parent passe par l’équipe.</p>}
+    <Load state={data}>{(d:Row)=><>{[['case','Doléances partagées'],['outreach','Démarches partagées']].map(([key,label])=><section key={key}><h2>{label}</h2>{d[key].length?d[key].map((r:Row)=><details className="record" key={r.id}><summary>{r.title} · {r.school}</summary><p>{r.country} · {r.city}</p><p className="preline">{r.body}</p><p className="preline">{r.details}</p><p>Version contrôlée le {dateLabel(r.validated_at)}</p>{role==='association'&&key==='case'&&<ActionProposal r={r} mandates={d.mandates}/>}</details>):<p className="empty">Aucun dossier partagé dans votre périmètre.</p>}</section>)}
+    {role==='association'&&<><h2>Mandats actifs</h2>{d.mandates.map((r:Row)=><p key={r.association_id+r.school_id}>{r.association} · {r.school}</p>)}<h2>Doléances publiques de vos établissements</h2>{d.public.map((r:Row)=><details className="record" key={r.id}><summary>{r.title} · {r.school}</summary><p><a href={'/doleances/'+r.id}>Lire la fiche publique</a> · {follow[r.followup]}</p>
+    <form className="form" onSubmit={e=>void m.send('/workspace/position',{...formData(e),request:r.id})}><Field label="Association représentée"><Select name="association" options={Object.fromEntries(d.mandates.filter((x:Row)=>x.school_id===r.school_id).map((x:Row)=>[x.association_id,x.association]))}/></Field><Field label="Position"><Select name="stance" options={{supports:'Soutient',neutral:'Ne se prononce pas'}}/></Field><Field label="Commentaire public proposé"><textarea name="comment"/></Field><button className="secondary" disabled={m.busy}>Proposer la position</button></form>
+    <ActionProposal r={r} mandates={d.mandates}/>
+    {m.status}</details>)}
+    <h2>Positions enregistrées</h2>{d.positions.length?d.positions.map((p:Row)=><div className="listline" key={p.request_id+p.association_id}><a href={'/doleances/'+p.request_id}>{d.public.find((c:Row)=>c.id===p.request_id)?.title??'Voir la doléance'}</a><span>{stance[p.stance]} · {dateLabel(p.changed_at)}</span></div>):<p>Aucune position enregistrée.</p>}
+    <h2>Actions proposées</h2>{d.actions.length?d.actions.map((a:Row)=><div className="listline" key={a.id}><strong>{a.type} · {a.organization}</strong><span>{dateLabel(a.date)} · {a.validated_at?'Validée':'À modérer'}</span></div>):<p>Aucune action proposée.</p>}</>}</>}</Load>
+    <h2>Indicateurs dans votre périmètre</h2><Load state={metrics}>{d=><KpiCards d={d}/>}</Load><WhatsApp/>
+  </>;
+}
+function ActionProposal({r,mandates}:{r:Row;mandates:Row[]}) {
+  const options=Object.fromEntries(mandates.filter(x=>x.school_id===r.school_id).map(x=>[x.association_id,x.association]));
+  return <Command command="/workspace/action" title="Proposer une action" fields={actionFields} defaults={{request:r.id}} extra={[[ 'association','Association représentée',options ]]}/>;
+}
+type FieldSpec=[string,string,(string|Record<string,string>)?,boolean?];
+const actionFields:FieldSpec[]=[['request','Référence de la doléance'],['type','Type (transmission, réponse, engagement, action…)'],['organization','Responsable ou organisme'],['date','Date','date'],['deadline','Échéance','date',true],['state','État de l’action'],['source','Source HTTPS','url',true],['body','Texte public expurgé','textarea']];
+const schoolFields:FieldSpec[]=[['id','Identifiant existant (vide pour créer)','text',true],['name','Nom officiel'],['country','Pays'],['city','Ville'],['campus','Campus','text',true],['status','Statut AEFE',statuses],['uai','UAI','text',true],['accreditation','Homologation','text',true],['levels','Niveaux homologués','text',true],['aliases','Alias','text',true],['grouping_name','Groupement','text',true],['website','Site officiel','url',true],['school_year','Année scolaire','text',true],['source','Source de l’homologation','url'],['accreditation_note','Remarque officielle','textarea',true],['status_source','Source du statut de gestion','url',true],['active','Actif','check']];
+const check:Record<string,string>={active:'Actif',contact:'Contact confirmé',parent:'Qualité de parent vérifiée',admissible:'Dossier recevable',verified:'Identité et qualité vérifiées',reset:'Réinitialiser le mot de passe',accept:'Valider la proposition',published:'Publier',};
+const types:Record<string,string>={case:'Doléance',outreach:'Démarche',support:'Soutien'};
+const modes:Record<string,[string,FieldSpec[]]> = {
+  settings:['Paramètre',[['key','Paramètre',{whatsapp:'Numéro WhatsApp privé',whatsapp_group:'Invitation au groupe',publisher:'Éditeur',publisher_contact:'Contact éditeur',association_label:'Libellé des associations',wait_days:'Seuil de suivi des réponses (jours)',minimum_cohort:'Effectif minimum public',parent_session_hours:'Durée session parent (heures)',parent_link_minutes:'Durée lien parent (minutes)',retention_days:'Conservation (jours)',outreach_natures:'Natures complémentaires (JSON)'}],['value','Valeur','textarea',true]]],
+  school:['Établissement / campus',schoolFields],
+  association:['Association',[['id','Identifiant existant','text',true],['name','Nom'],['active','Active','check']]],
+  'association-school':['Rattachement association – établissement',[['association','Identifiant association'],['school','Identifiant établissement'],['active','Actif','check']]],
+  account:['Créer un compte individuel',[['username','Identifiant de connexion'],['role','Rôle',{association:'Représentant d’association',observer:'Observateur'}]]],
+  'account-access':['Compte, suspension et récupération',[['id','Identifiant du compte'],['active','Compte actif','check'],['reset','Générer un nouveau mot de passe temporaire','check']]],
+  mandate:['Mandat d’association',[['account','Identifiant du compte'],['association','Identifiant association'],['school','Identifiant établissement'],['expires','Date d’expiration','date',true],['active','Actif','check']]],
+  observer:['Habilitation observateur',[['account','Identifiant du compte'],['category','Catégorie',identityCategories],['identity','Identité vérifiée'],['organization','Organisme ou média'],['function','Fonction ou mandat'],['method','Méthode de vérification et pertinence'],['verified','Vérification concluante','check'],['active','Active','check'],['expires','Expiration','date',true],['scopes','Périmètres (une ligne pays, école ou dossier au format country:France, school:identifiant, case:identifiant, outreach:identifiant)','textarea',true]]],
+  verify:['Vérifier un dossier ou un soutien',[['kind','Type',types],['id','Identifiant'],['state','Résultat',verification],['contact','Contact confirmé','check'],['parent','Qualité de parent vérifiée','check'],['admissible','Dossier recevable','check'],['method','Méthode de vérification'],['notes','Notes internes','textarea',true],['confirmedExisting','Identifiant de la fiche parent déjà vérifiée, après rapprochement confirmé','text',true]]],
+  'parent-access':['Lien personnel ou révocation',[['id','Identifiant du parent vérifié'],['action','Action',{issue:'Créer un lien personnel d’accès',revoke:'Révoquer liens et sessions',suspend:'Suspendre le parent'}]]],
+  'erase-parent':['Effacement d’une fiche parent',[['id','Identifiant du parent'],['confirmation','Saisir EFFACER après validation de la demande']]],
+  version:['Préparer une version expurgée',[['kind','Type',{case:'Doléance',outreach:'Démarche'}],['id','Identifiant du dossier'],['audience','Version',{shared:'Partage habilité',public:'Publication soumise au parent'}],['title','Titre diffusable'],['body','Texte expurgé','textarea'],['details','Détails diffusables','textarea',true],['recipient','Destinataire institutionnel pour une démarche','text',true]]],
+  publish:['Valider une version',[['id','Identifiant de la version relue']]],
+  withdraw:['Retirer une publication',[['kind','Type',{case:'Doléance',outreach:'Démarche'}],['id','Identifiant du dossier']]],
+  stats:['Autoriser une révision dans les KPI publics',[['id','Identifiant de la démarche'],['revision','Numéro de révision contrôlé','number'],['active','Valider cette révision pour les KPI publics','check']]],
+  followup:['Suivi d’une doléance',[['id','Identifiant du dossier'],['state','Étape du suivi',follow],['organization','Organisme annonçant la résolution','text',true],['body','Éléments sur la résolution et confirmation du parent','textarea',true]]],
+  action:['Publier une réponse ou action',actionFields],
+  'approve-action':['Valider une proposition d’action',[['id','Identifiant de l’action']]],
+  position:['Modérer une position d’association',[['id','Identifiant de la proposition'],['accept','Valider la position','check']]],
+  solicit:['Enregistrer une sollicitation d’association',[['request','Identifiant de la doléance'],['association','Identifiant de l’association']]],
+  correction:['Traiter une demande de correction ou retrait',[['id','Identifiant de la demande'],['state','État',{pending:'En attente',accepted:'Acceptée',refused:'Refusée',closed:'Clôturée'}]]],
+  'whatsapp-opt-in':['Accord pour les messages automatisés',[['id','Identifiant parent'],['active','Accord actif','check'],['method','Méthode et date de recueil']]],
+  'whatsapp-template':['Proposer l’envoi du modèle WhatsApp approuvé',[['id','Identifiant parent']]],
+  finance:['Indicateur financier',[['id','Clé stable de l’indicateur'],['section','Rubrique',{A:'Frais et contributions',B:'Financements publics',C:'Recettes fiscales'}],['label','Libellé'],['amount','Montant','number'],['unit','Unité'],['year','Année','number'],['scope','Périmètre'],['basis','Brut, net ou nature du montant'],['execution','Exécution ou prévision'],['organization','Organisme'],['source','Lien officiel','url'],['locator','Page ou tableau'],['methodology','Note méthodologique','textarea'],['published','Source et méthode validées · publier','check']]]
+};
+function Command({command,title,fields,defaults={},extra=[],done}:{command:string;title:string;fields:FieldSpec[];defaults?:Row;extra?:FieldSpec[];done?:()=>void}){
+  const m=useMutation();
+  const [output,set]=useState<Row|null>(null);
+  const [deliveryKey]=useState(()=>crypto.randomUUID());
+  const all=[...fields,...extra];
+  return <details className="record"><summary>{title}</summary><form className="form" onSubmit={e=>{
+    const b:Row=formData(e);
+    for(const [key,,type] of all) {
+      if(type==='check') b[key]=b[key]==='on';
+      if(type==='number') b[key]=Number(b[key]);
+      if(['id','confirmedExisting','deadline','expires','source'].includes(key)&&!b[key]) delete b[key];
+    }
+    if(command.endsWith('/observer')) b.scopes=String(b.scopes??'').split('\n').filter(Boolean).map((s:string)=>{const i=s.indexOf(':');return {kind:s.slice(0,i).trim(),value:s.slice(i+1).trim()};});
+    if(command.endsWith('/stats')) b.kind='outreach';
+    if(command.endsWith('/whatsapp-template')) b.key=deliveryKey;
+    set(null);
+    void m.send(command,b,r=>{set(r);done?.();});
+  }}>
+    {all.map(([key,label,type,optional])=>type==='check'?<label className="check" key={key}><input name={key} type="checkbox" defaultChecked={Boolean(defaults[key])}/>{label||check[key]}</label>:<Field key={key} label={label}>{typeof type==='object'?<select name={key} defaultValue={defaults[key]}>{Object.entries(type).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>:type==='textarea'?<textarea name={key} rows={4} defaultValue={defaults[key]} required={!optional}/>:<input name={key} type={type??'text'} step={type==='number'?'any':undefined} defaultValue={defaults[key]} required={!optional}/>}</Field>)}
+    <button className="primary" disabled={m.busy}>Enregistrer</button>{m.status}
+    {output?.link&&<div className="card"><p>À transmettre uniquement en conversation privée. Validité · {output.minutes} min.</p><code>{output.link}</code></div>}
+    {output?.temporaryPassword&&<div className="card"><p>Mot de passe temporaire à transmettre en privé.</p><code>{output.temporaryPassword}</code></div>}
+    {output?.reference&&<p>Identifiant · <code>{output.reference}</code></p>}
+    {output?.state&&<p>État fournisseur · {output.state}. Consultez le journal des envois pour la livraison.</p>}
+    {output?.parent&&<p>Fiche parent · <code>{output.parent}</code></p>}
+  </form></details>;
+}
+const labels:Record<string,string>={deliveries:'Envois WhatsApp automatisés',cases:'File des doléances',outreach:'Journal des démarches',parents:'Fiches parent privées',support_queue:'Soutiens à vérifier',accounts:'Comptes professionnels',associations:'Associations',mandates:'Mandats',observers:'Vérifications des observateurs',scopes:'Périmètres',links:'Rattachements',versions:'Versions préparées',actions:'Chronologie et propositions',positions:'Propositions de positions',corrections:'Corrections et retraits',history:'Historique des consentements',verification:'Historique des vérifications',audit:'Journal d’audit',finance:'Indicateurs financiers',stats_history:'Historique de validation des KPI',imports:'Imports',settings:'Paramètres'};
+export function Administration(){
+  const session=useData('/session');
+  return <Page title="Administration" intro="Vérification privée, publication, habilitations et suivi du dialogue."><Load state={session}>{a=>a?.role==='admin'&&!a.temporary?<AdminDashboard/>:<a href="/connexion">Connexion administrative</a>}</Load></Page>;
+}
+function AdminDashboard(){
+  const data=useData('/admin/dashboard');
+  const schools=useData('/schools');
+  return <><div className="buttons"><a href="/connexion">Gérer mon mot de passe</a><Logout/><button className="secondary" onClick={data.refresh}>Actualiser les files</button></div>
+    <div className="grid two"><section><h2>Dossiers et files</h2><Load state={data}>{(d:Row)=>Object.entries(labels).map(([key,label])=><details className="record" key={key}><summary>{label}{Array.isArray(d[key])?' · '+d[key].length:''}</summary>{Array.isArray(d[key])?d[key].map((r:Row,i:number)=><details key={r.id??i}><summary>{r.title??r.name??r.subject??r.username??r.label??r.id??r.account_id??r.record_id}</summary>{key==='parents'&&r.contact?.phone&&<a href={'https://wa.me/'+r.contact.phone.replace(/^\+/,'')} target="_blank" rel="noreferrer">Ouvrir la conversation privée</a>}<pre>{JSON.stringify(r,null,2)}</pre></details>):<pre>{JSON.stringify(d[key],null,2)}</pre>}</details>)}</Load>
+    <details className="record"><summary>Identifiants de l’annuaire</summary><Load state={schools}>{(rows:Row[])=><div>{rows.map(r=><div className="listline" key={r.id}>{r.name} · {r.city} · {r.country}<code>{r.id}</code></div>)}</div>}</Load></details></section>
+    <section><h2>Opérations</h2><DirectoryImport done={()=>{data.refresh();schools.refresh();}}/>{Object.entries(modes).map(([key,[title,fields]])=><Command key={key} command={'/admin/'+key} title={title} fields={fields} defaults={{active:['school','association','association-school','mandate'].includes(key)}}/>)}</section></div>
+  </>;
+}

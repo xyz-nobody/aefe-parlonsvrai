@@ -1,0 +1,130 @@
+import { createContext,useContext,useEffect,useRef,useState,type FormEvent,type ReactNode } from 'react';
+export type Row=Record<string,any>;
+export const Config=createContext<Row>({});
+export const useConfig=()=>useContext(Config);
+export async function api<T=any>(url:string,body?:unknown):Promise<T> {
+  const response=await fetch('/api'+url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data=await response.json() as any;
+  if(!response.ok) throw new Error(data.error+(data.fields?.length?' ('+data.fields.join(', ')+')':''));
+  return data;
+}
+export function useData<T=any>(url:string) {
+  const [state,set]=useState<{url?:string;data?:T;error?:string}>({});
+  const [revision,refresh]=useState(0);
+  useEffect(()=>{
+    let alive=true;
+    set(previous=>previous.url===url?previous:{url});
+    api<T>(url).then(data=>{if(alive)set({url,data});}).catch(e=>{if(alive)set({url,error:e.message});});
+    return ()=>{alive=false;};
+  },[url,revision]);
+  return {...(state.url===url?state:{}),refresh:()=>refresh(r=>r+1)};
+}
+export function Load({state,children}:{state:{error?:string;data?:any};children:(data:any)=>ReactNode}) {
+  if(state.error) return <p role="alert" className="error">{state.error}</p>;
+  if(state.data===undefined) return <p role="status">Chargement…</p>;
+  return <>{children(state.data)}</>;
+}
+export const statuses:Record<string,string>={direct:'Gestion directe',convention:'Conventionné',partner:'Partenaire',unknown:'À vérifier'};
+export const follow:Record<string,string>={open:'À traiter',sent:'Transmise',answered:'Réponse reçue',ongoing:'Action en cours',resolved:'Résolution déclarée',closed:'Clôturée'};
+export const verification:Record<string,string>={pending:'En attente',incomplete:'À compléter',verified:'Vérifiée',refused:'Refusée'};
+export const publication:Record<string,string>={private:'Privée',proposed:'Proposée',moderation:'En modération',published:'Publiée',withdrawn:'Retirée'};
+export const stance:Record<string,string>={supports:'Soutient',neutral:'Ne se prononce pas',no_reply:'Aucune réponse enregistrée',not_contacted:'Non sollicitée'};
+export const nature:Record<string,string>={meeting:'Demande de rendez-vous',request:'Autre demande'};
+export const channels:Record<string,string>={email:'Email',whatsapp:'WhatsApp',phone:'Téléphone',mail:'Courrier',other:'Autre'};
+export const ratings:Record<string,string>={good:'Satisfaisante',bad:'Non satisfaisante',pending:'Pas encore évaluée'};
+export const meetings:Record<string,string>={waiting:'En attente de réponse',accepted:'Accepté / à planifier',proposed:'Proposé',confirmed:'Confirmé',refused:'Refusé',held:'Tenu',cancelled:'Annulé'};
+export const eventTypes:Record<string,string>={reminder:'Relance',automatic:'Accusé automatique',acknowledgement:'Accusé de réception',substantive:'Réponse de fond'};
+export const caseCategories=['Frais de scolarité','Gouvernance','Pédagogie','Inclusion','Conditions d’accueil','Sécurité','Dialogue avec les familles','Autre'];
+export const identityCategories:Record<string,string>={press:'Journalistes',elected:'Élus de la République',official:'Fonctionnaires'};
+export function dateLabel(value?:string) {
+  if(!value) return '—';
+  return new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeZone:'UTC'}).format(new Date(value.replace(' ','T').slice(0,10)+'T00:00:00Z'));
+}
+export function Field({label,children}:{label:string;children:ReactNode}) {return <label className="field"><span>{label}</span>{children}</label>;}
+export function Select({options,value,onChange,placeholder,name,required=false}:{options:Record<string,string>;value?:string;onChange?:(x:string)=>void;placeholder?:string;name?:string;required?:boolean}) {
+  return <select name={name} value={value} onChange={onChange?e=>onChange(e.target.value):undefined} required={required}>{placeholder&&<option value="">{placeholder}</option>}{Object.entries(options).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>;
+}
+export function Page({title,intro,children}:{title:string;intro?:string;children:ReactNode}) {
+  return <main id="main" className="wrap inner"><div className="pagehead"><h1>{title}</h1>{intro&&<p>{intro}</p>}</div>{children}</main>;
+}
+export function WhatsApp({message,children,group=false,button=false}:{message?:string;children?:ReactNode;group?:boolean;button?:boolean}) {
+  const c=useConfig();
+  const href=group?c.group:c.whatsapp?'https://wa.me/'+c.whatsapp.replace(/^\+/,'')+(message?'?text='+encodeURIComponent(message):''):'';
+  return href?<a className={button?'button secondary':undefined} href={href} target="_blank" rel="noreferrer">{children??(group?'Rejoindre le groupe WhatsApp':'Contacter l’équipe sur WhatsApp')}</a>:<span className="unavailable">{group?'Invitation au groupe à venir':'Contact WhatsApp à venir'}</span>;
+}
+interface Widget {render(element:HTMLElement,options:Row):string;remove(id:string):void;reset(id:string):void;}
+let widgetScript:Promise<Widget>|undefined;
+function turnstileWidget() {
+  const w=window as Window & {turnstile?:Widget};
+  if(w.turnstile) return Promise.resolve(w.turnstile);
+  return widgetScript??=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    script.async=true;
+    script.onload=()=>w.turnstile?resolve(w.turnstile):reject();
+    script.onerror=()=>reject();
+    document.head.appendChild(script);
+  });
+}
+export function Challenge({change,attempt=0}:{change:(token:string)=>void;attempt?:number}) {
+  const key=useConfig().turnstile;
+  const ref=useRef<HTMLDivElement>(null);
+  const onChange=useRef(change);
+  onChange.current=change;
+  const [error,setError]=useState(false);
+  useEffect(()=>{
+    if(!key) return;
+    let live=true, widget:Widget|undefined, id:string|undefined;
+    onChange.current('');
+    turnstileWidget().then(w=>{
+      if(!live||!ref.current)return;
+      widget=w;
+      id=w.render(ref.current,{sitekey:key,language:'fr',callback:(t:string)=>onChange.current(t),'expired-callback':()=>onChange.current(''),'error-callback':()=>setError(true)});
+    }).catch(()=>{if(live)setError(true);});
+    return ()=>{live=false;if(id)widget?.remove(id);};
+  },[key,attempt]);
+  return key?<div ref={ref}>{error&&<p role="alert">Contrôle anti-robot indisponible.</p>}</div>:null;
+}
+export function SchoolPicker({value,change}:{value:string;change:(id:string)=>void}) {
+  const data=useData<Row[]>('/schools');
+  const [country,setCountry]=useState(''),[city,setCity]=useState('');
+  return <Load state={data}>{(schools:Row[])=>{
+    const places=(list:string[])=>Object.fromEntries([...new Set(list)].map(s=>[s,s]));
+    return <div className="grid three">
+      <Field label="Pays"><Select options={places(schools.map(s=>s.country))} value={country} onChange={v=>{setCountry(v);setCity('');change('');}} placeholder="Choisir un pays" required /></Field>
+      <Field label="Ville"><Select options={places(schools.filter(s=>s.country===country).map(s=>s.city))} value={city} onChange={v=>{setCity(v);change('');}} placeholder="Choisir une ville" required /></Field>
+      <Field label="Établissement / campus"><Select options={Object.fromEntries(schools.filter(s=>s.country===country&&s.city===city).map(s=>[s.id,s.name+(s.campus?' · '+s.campus:'')]))} value={value} onChange={change} placeholder="Choisir un établissement" required /></Field>
+      {!schools.length&&<p>Annuaire en attente d’import. <a href="/correction?type=school">Demander l’ajout d’un établissement</a>.</p>}
+    </div>;
+  }}</Load>;
+}
+export const emptyConsent=()=>({associations:[] as string[],press:false,elected:false,official:false,public:false,stats:false});
+export type Consent=ReturnType<typeof emptyConsent>;
+export function ConsentFields({school,value,change,stats=false}:{school:string;value:Consent;change:(c:Consent)=>void;stats?:boolean}) {
+  const label=useConfig().associationLabel??'Associations de parents d’élèves';
+  const data=useData(school?'/schools/'+school:'/config');
+  const associations:Row[]=school?data.data?.associations??[]:[];
+  return <fieldset><legend>Vos choix de partage</legend>
+    <p>Chaque accord concerne ce dossier uniquement. Il s’applique après vérification, dans le périmètre des destinataires habilités aujourd’hui ou ultérieurement, et peut être retiré depuis votre suivi.</p>
+    <h3>{label}</h3>
+    {data.error&&<p role="alert">{data.error}</p>}
+    {school&&!data.data&&!data.error&&<p role="status">Chargement des associations…</p>}
+    {associations.map(a=><label className="check" key={a.id}><input type="checkbox" checked={value.associations.includes(a.id)} onChange={e=>change({...value,associations:e.target.checked?[...value.associations,a.id]:value.associations.filter(x=>x!==a.id)})}/>{a.name}</label>)}
+    {school&&data.data&&!associations.length&&<p>Aucune association référencée. <a href="/correction?type=school">Suggérer un ajout</a>.</p>}
+    {Object.entries(identityCategories).map(([k,label])=><label className="check" key={k}><input type="checkbox" checked={value[k as 'press']} onChange={e=>change({...value,[k]:e.target.checked})}/>{label} vérifiés et habilités</label>)}
+    <label className="check"><input type="checkbox" checked={value.public} onChange={e=>change({...value,public:e.target.checked})}/>Proposer une version publique à approuver avant publication</label>
+    {stats&&<label className="check"><input type="checkbox" checked={value.stats} onChange={e=>change({...value,stats:e.target.checked})}/>Contribuer aux statistiques publiques agrégées après contrôle</label>}
+    <p className="muted">Le récit original, les coordonnées, les adresses From, To et CC et les notes de vérification restent dans le dossier privé.</p>
+  </fieldset>;
+}
+export function useMutation() {
+  const [message,set]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(false);
+  async function send(path:string,data:unknown,done?:(r:Row)=>void) {
+    setBusy(true);set('');setError(false);
+    try { const r=await api(path,data); set('Enregistré.'); done?.(r); }
+    catch(e) {setError(true);set((e as Error).message);}
+    finally{setBusy(false);}
+  }
+  return {send,busy,message,status:message?<p role={error?'alert':'status'} className={error?'error':'success'}>{message}</p>:null};
+}
+export const formData=(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();return Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>;};

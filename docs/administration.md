@@ -1,0 +1,32 @@
+# Administration et permissions
+
+| Acteur | Lecture | Écriture |
+|---|---|---|
+| Visiteur | Annuaire, versions publiques validées, positions approuvées, KPI de données validées et consenties | Déposer, demander un soutien à vérifier, signaler un contenu |
+| Parent vérifié | Ses dossiers, coordonnées d’échanges, versions à relire et soutiens | Déposer, compléter, autoriser ou retirer les partages, approuver sa version publique, tenir son journal et exprimer ou retirer son soutien |
+| Association | Public et version expurgée vérifiée, si mandat actif et accord pour l’association | Proposer une position et une action pour une doléance publique de son établissement |
+| Journaliste, élu, fonctionnaire | Public et version expurgée vérifiée, si qualité vérifiée, habilitation active, périmètre et consentement à la catégorie correspondants | Gérer sa session et son mot de passe |
+| Administration | Originaux, échanges, versions, consentements et audit | Vérifier, modérer, publier sous condition, administrer la configuration et les accès |
+
+Les lectures privées appliquent les règles SQL sur le binding D1 principal. Le Worker n’utilise aucun signet de réplica ou cache de droits. Les sessions et liens sont opaques et seuls leurs condensats sont stockés. Les coordonnées du parent et des échanges sont chiffrées avec AES-GCM. Un HMAC distinct permet de retrouver les fiches liées au même numéro lors de la vérification. Un parent peut détenir plusieurs numéros et un numéro peut être partagé. Le contrôle par WhatsApp réduit les doublons et doit être complété par une vérification humaine.
+
+## Vérifier en conversation privée
+
+1. Ouvrez la file des doléances ou des soutiens, relevez l’identifiant parent et ouvrez sa fiche privée. Utilisez « Ouvrir la conversation privée » pour ouvrir WhatsApp. Le lien ouvre la conversation et l’équipe choisit d’envoyer son message.
+2. Demandez au destinataire de confirmer le dépôt avec sa référence. Attendez sa confirmation avant d’aborder son récit. Vérifiez son lien avec l’établissement par un canal de confiance ou consultez un justificatif minimal expurgé. Consignez séparément contact, qualité de parent, recevabilité, méthode et décision. L’historique enregistre date et administrateur.
+3. Si l’outil signale un numéro déjà vérifié, vérifiez en privé la continuité de l’identité. Confirmez l’identifiant de la fiche connue seulement si le rapprochement est justifié. Chaque nouveau dépôt anonyme crée initialement une fiche distincte, sans session ni récupération de l’historique.
+4. Sur la fiche vérifiée, utilisez « Lien personnel ou révocation » et l’action de création. Transmettez l’URL uniquement dans la conversation privée. Le secret est dans le fragment. Un aperçu GET reçoit la page de confirmation. Le clic de confirmation lance un échange POST atomique et redirige vers le suivi, avec session HttpOnly. La validité par défaut est de 30 minutes, puis la session dure au maximum sept jours.
+5. Révoquez les liens et sessions en cas de perte d’appareil ou de doute. Un changement de numéro requiert une nouvelle vérification par l’équipe. N’envoyez aucun secret dans le groupe.
+6. Pour une correction ou un retrait, ouvrez la file correspondante, validez la demande de la personne concernée, retirez la publication ou la contribution statistique puis consignez la décision. L’administration peut suspendre l’accès et révoquer les sessions immédiatement. La commande d’effacement exige une référence parent et la saisie explicite d’EFFACER. Elle retire les données des vues publiques et professionnelles. Les références d’audit et certaines dates restent conservées selon la politique de l’éditeur. Une correction du journal passe par l’auteur et un nouveau contrôle de révision.
+
+## Modération et comptes
+
+Préparez une version partagée ou publique à partir de l’original. Relisez pour retirer les noms d’enfants, coordonnées et identifiants inutiles. Distinguez récit déclaré et faits contrôlés. Pour une version publique préparée par l’équipe, demandez son approbation au parent depuis son suivi. Chaque nouvelle version nécessite sa propre approbation. Une version partagée validée est visible uniquement selon les consentements actifs. Les états de suivi, de publication et de vérification sont indépendants.
+
+Pour les professionnels, créez un compte individuel et transmettez son mot de passe temporaire en privé. Le compte ne peut lire les dossiers qu’après renouvellement du mot de passe et attribution de ses droits. Pour un observateur, vérifiez identité, organisme, fonction et pertinence par un canal indépendant. Consignez méthode et résultat, puis définissez catégorie, périmètre et échéance. Pour un représentant, activez le rattachement association–établissement avant le mandat. Une suspension ou un reset révoque les sessions. Les exports privés de masse sont désactivés.
+
+## Automatisation Meta optionnelle
+
+Le parcours manuel fonctionne sans compte Meta Business. Le numéro privé et l’URL d’invitation sont deux paramètres d’administration distincts. Le module automatisé demande un accord explicite enregistré avec sa méthode et utilise exclusivement un modèle approuvé sans variables, y compris dans la fenêtre de service, afin de respecter les contraintes de messagerie. Il ne transmet ni récit ni lien d’accès. Renseignez `META_APP_SECRET`, `META_VERIFY_TOKEN`, `META_ACCESS_TOKEN`, `META_PHONE_ID`, `META_GRAPH_VERSION`, `META_TEMPLATE` et `META_TEMPLATE_LANGUAGE`. Abonnez-vous aux statuts WhatsApp sur `/api/whatsapp/webhook`.
+
+Le Worker vérifie le HMAC SHA-256 du corps, déduplique les statuts et distingue demande acceptée, échec, résultat non confirmé et statuts ultérieurs. Pour une demande au résultat non confirmé, contrôlez la console Meta avant d’autoriser un nouvel essai. L’invitation communautaire utilise une URL administrée par l’équipe. Meta documente une limite de huit participants pour ses groupes programmatiques. [Webhooks Meta](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/) · [WhatsApp Business Platform](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview/) · [Groups API](https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/)
