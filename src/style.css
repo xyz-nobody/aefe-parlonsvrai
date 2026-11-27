@@ -903,3 +903,36 @@ code {
     display:none;
   }
 }
+
+.association-card img, .association-thanks img {
+  width:100%;
+  height:8rem;
+  object-fit:contain;
+  margin-bottom:1rem;
+}
+
+.association-thanks {
+  display:grid;
+  align-items:center;
+  gap:1.5rem;
+  grid-template-columns:minmax(0,12rem) minmax(0,1fr);
+  max-width:52rem;
+}
+
+.association-contact, .association-source {
+  color:var(--muted);
+}
+
+.association-contact span {
+  font-size:.875rem;
+}
+
+.association-source {
+  margin-top:1.25rem;
+}
+
+@media(max-width:700px) {
+  .association-thanks {
+    grid-template-columns:1fr;
+  }
+}

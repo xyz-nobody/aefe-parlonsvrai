@@ -801,6 +801,9 @@ const pages:Record<string,[string,string]> = {
   '/doleances':['Doléances publiques','Consultez les demandes publiées et leurs avancées.'],
   '/deposer':['Déposer une doléance','Dépôt confidentiel sans inscription.'],
   '/soutenir':['Soutenir une doléance','Exprimez votre soutien à une doléance publique.'],
+  '/api':['Associations de parents d’élèves','Liste des associations et groupes de parents du lycée Descartes à Rabat.'],
+  '/api/':['Associations de parents d’élèves','Liste des associations et groupes de parents du lycée Descartes à Rabat.'],
+  '/remerciements':['Remerciements','Merci à Anas du groupe Renouveau pour son aide à la création du site.'],
   '/annuaire':['Annuaire mondial','Recherchez un établissement et les associations liées.'],
   '/demarches':['Démarches et indicateurs','Suivez le dialogue des familles avec les établissements.'],
   '/methode':['Méthode de vérification','Découvrez les étapes de vérification et de partage.'],
@@ -829,7 +832,7 @@ export default {
   },
   async fetch(req:Request,env:Env):Promise<Response> {
     const u=new URL(req.url), path=u.pathname;
-    const isApi=path==='/api'||path.startsWith('/api/');
+    const isApi=path!=='/api/'&&path.startsWith('/api/');
     let response:Response;
     try {
       if(isApi) response=await api(req,env,path,u);

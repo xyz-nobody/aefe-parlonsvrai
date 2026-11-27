@@ -2,6 +2,8 @@
 
 Application indépendante destinée aux familles du réseau mondial d’enseignement français à l’étranger. React et Vite compilent l’interface française. Un Worker TypeScript sert les fichiers statiques et les routes JSON. D1 conserve les données textuelles. Le domaine de production est **aefe-parlonsvrai.org**.
 
+Le code source du site est sous licence [AGPLv3](LICENSE). Nous publierons en open source tous les outils que nous développerons dans le cadre de ce projet.
+
 ## Développement local
 
 Node 22.12 minimum, Node 24 recommandé. Python 3 est nécessaire pour les imports. Les tests d’intégration utilisent Workerd et écoutent sur un port local.
