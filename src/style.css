@@ -125,9 +125,9 @@ p {
 
 .hero-grid {
   display:grid;
-  grid-template-columns:1.06fr 1fr;
+  grid-template-columns:minmax(0, .94fr) minmax(0, 1.12fr);
   align-items:center;
-  gap:clamp(1.4rem,4vw,4.4rem);
+  gap:clamp(1.4rem,3.5vw,3.8rem);
   padding-block:clamp(3rem,6.5vw,6rem);
 }
 
@@ -141,7 +141,7 @@ p {
 
 .hero h1 {
   color:#fff;
-  font-size:clamp(2.7rem,5.2vw,4.85rem);
+  font-size:clamp(2.45rem,4.55vw,4.15rem);
   text-wrap:balance;
 }
 
@@ -162,8 +162,8 @@ p {
   background:#8f2630;
 }
 
-.lead {
-  font-size:1.13rem;
+.hero .lead {
+  font-size:1.05rem;
   color:#e1ecf8;
   max-width:35rem;
   margin-bottom:1.7rem;
@@ -173,7 +173,7 @@ p {
   margin:0;
   justify-self:end;
   width:100%;
-  max-width:600px;
+  max-width:640px;
   background:#fff;
   padding:clamp(.45rem,1.2vw,1rem);
   border-radius:.85rem;
@@ -717,7 +717,7 @@ code {
     justify-self:start;
   }
   .hero h1 {
-    font-size:clamp(2.15rem,9.5vw,3.7rem);
+    font-size:clamp(2rem,8.4vw,3.3rem);
   }
   .band {
     gap:.7rem;
