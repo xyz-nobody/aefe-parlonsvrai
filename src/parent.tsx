@@ -22,7 +22,7 @@ function DepositForm({parent,support}:{parent:boolean;support:boolean}) {
     retry(n=>n+1);
   }
   const title=support?'Je soutiens cette demande':'Déposer une doléance';
-  if(result)return <Page title={support?'Soutien enregistré':'Doléance reçue'}><div className="card"><p>Votre référence est <strong>{result}</strong>.</p><p>{parent?'Retrouvez vos informations depuis le suivi personnel.':'L’équipe vous contactera en privé sur WhatsApp pour confirmer votre dépôt et vérifier votre lien avec l’établissement.'}</p>{!parent&&<WhatsApp button message={'Bonjour, je vous contacte au sujet de la référence '+result+'.'}/>}<p><a href={parent?'/suivi':'/'}> {parent?'Mon suivi':'Retour à l’accueil'}</a></p></div></Page>;
+  if(result)return <Page title={support?'Soutien enregistré':'Doléance reçue'}><div className="card"><p>Votre référence est <strong>{result}</strong>.</p><p>{parent?'Retrouvez vos informations depuis le suivi personnel.':'L’équipe vous contactera en privé sur WhatsApp pour confirmer votre dépôt et vérifier votre lien avec l’établissement.'}</p>{!parent&&<WhatsApp button/>}<p><a href={parent?'/suivi':'/'}> {parent?'Mon suivi':'Retour à l’accueil'}</a></p></div></Page>;
   return <Page title={title} intro={support?'Un soutien vérifié par parent et par doléance. Le soutien est ouvert aux familles du réseau.':'Sans inscription, sans email et sans mot de passe. Vous décidez qui peut voir une version préparée.'}>
     <form className="card form" onSubmit={submit}>
     <p className="eyebrow">ÉTAPE {step+1} SUR {support?2:4}</p>
@@ -39,7 +39,7 @@ export function Access(){
 }
 export function Follow(){
   const actor=useData('/session');
-  return <Page title="Mon suivi personnel" intro="Vos doléances, démarches et soutiens dans votre espace confidentiel."><Load state={actor}>{a=>a?.role==='parent'?<Dashboard/>:<div className="card"><h2>Ouvrir votre suivi</h2><p>Utilisez le lien reçu de l’équipe dans votre conversation WhatsApp privée. Demandez un nouveau lien si celui que vous avez reçu a expiré.</p><WhatsApp button/></div>}</Load></Page>;
+  return <Page title="Mon suivi personnel" intro="Vos doléances, démarches et soutiens dans votre espace confidentiel."><Load state={actor}>{a=>a?.role==='parent'?<Dashboard/>:<div className="card"><h2>Ouvrir votre suivi</h2><p>Utilisez le lien reçu de l’équipe dans votre conversation WhatsApp privée. Si le lien a expiré, rejoignez la communauté WhatsApp et demandez à échanger en privé avec l’équipe.</p><WhatsApp button/></div>}</Load></Page>;
 }
 function Dashboard(){
   const data=useData('/parent/dashboard'),m=useMutation();
@@ -90,6 +90,6 @@ function Record({r,kind,refresh}:{r:Row;kind:string;refresh:()=>void}){
     </>}
     <form className="form" onSubmit={e=>{e.preventDefault();send('consent',consent);}}><ConsentFields school={r.school_id} value={consent} change={change} stats={kind==='outreach'}/><button className="secondary">Enregistrer les choix de partage</button></form>
     {selected.has('public')&&<><h3>Version publique</h3>{r.versions.map((v:Row)=><article className="listline" key={v.id}><strong>{v.title}</strong><p className="preline">{v.body}</p><p className="preline">{v.details}</p>{v.snapshot&&<Snapshot raw={v.snapshot}/>}{v.approved_at?<span>Approuvée le {dateLabel(v.approved_at)}</span>:<button className="secondary" onClick={()=>send('approve',{version:v.id})}>Approuver ce texte pour publication</button>}</article>)}<form className="form" onSubmit={e=>send('propose',formData(e))}><Field label="Titre public proposé"><input name="title" required/></Field><Field label="Texte public expurgé"><textarea name="body" required rows={4}/></Field><Field label="Éléments documentés et réponse souhaitée"><textarea name="details"/></Field>{kind==='outreach'&&<Field label="Destinataire institutionnel (service ou organisme)"><input name="recipient"/></Field>}<button className="secondary">Proposer et approuver cette version</button></form></>}
-    <a href={'/correction?reference='+r.id}>Demander une correction ou un retrait</a>{m.status}
+    <a href="/correction">Demander une correction ou un retrait</a>{m.status}
   </details>;
 }

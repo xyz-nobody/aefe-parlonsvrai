@@ -173,7 +173,7 @@ async function api(req:Request,env:Env,path:string,urlObject:URL):Promise<Respon
   if(method==='GET'&&path==='/api/config') {
     const s=await settings(db);
     const summary=await one(db,`SELECT COUNT(*) schools,COUNT(DISTINCT country) countries,MAX(imported_at) imported_at,SUM(status<>'unknown') statuses FROM schools WHERE active=1`);
-    return json({whatsapp:s.whatsapp??'',group:s.whatsapp_group??'',publisher:s.publisher??'',contact:s.publisher_contact??'',associationLabel:s.association_label??'Associations de parents d’élèves',turnstile:env.TURNSTILE_SITE_KEY??'',summary,natures:configuredNatures(s.outreach_natures),retention:int(s.retention_days,365,30,3650),local:env.APP_ENV==='local'});
+    return json({publisher:s.publisher??'',associationLabel:s.association_label??'Associations de parents d’élèves',turnstile:env.TURNSTILE_SITE_KEY??'',summary,natures:configuredNatures(s.outreach_natures),retention:int(s.retention_days,365,30,3650),local:env.APP_ENV==='local'});
   }
   if(method==='GET'&&path==='/api/schools') {
     return json(await all(db,`SELECT id,name,country,city,campus,status,accreditation,levels,website,school_year,source,status_source,verified_at FROM schools WHERE active=1 ORDER BY country,city,name,campus`));
@@ -277,15 +277,6 @@ async function api(req:Request,env:Env,path:string,urlObject:URL):Promise<Respon
     return json({ok:true});
   }
   if(method==='POST'&&(path==='/api/submit'||path==='/api/support')) return submit(req,env,path,input,actor);
-  if(method==='POST'&&path==='/api/correction') {
-    must(!actor || actor.role==='parent');
-    await throttle(db,env,req,path,10);
-    const b=await input(z.object({reference:optional(100),type:z.enum(['report','correct','remove','school']),body:text,proof:optional(3000)}));
-    if(!actor) await turnstile(env,b.proof);
-    const reference=id();
-    await run(db,'INSERT INTO corrections(id,parent_id,record_id,type,body) VALUES(?,?,?,?,?)',reference,actor?.id??null,b.reference,b.type,await seal(env.CONTACT_KEY,b.body));
-    return json({reference},201);
-  }
   if(path.startsWith('/api/parent/')) return parentRoutes(env,req,path,input,owner(actor));
   if(path.startsWith('/api/workspace')) {
     const professionalId=professional(actor,'association','observer');
@@ -557,9 +548,7 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
   const result=(extra:Row={})=>json({ok:true,...extra});
   const commit=async(target:string,...writes:D1PreparedStatement[])=>db.batch([...writes,audit(db,account,command,target)]);
   if(command==='settings') {
-    const b=await input(z.object({key:z.enum(['whatsapp','whatsapp_group','publisher','publisher_contact','association_label','wait_days','minimum_cohort','parent_session_hours','parent_link_minutes','retention_days','outreach_natures']),value:optional(2000)}));
-    if(b.key==='whatsapp'&&b.value) { try { b.value=phone(b.value); } catch { throw new Failure(422,'Numéro WhatsApp invalide.'); } }
-    if(b.key==='whatsapp_group'&&b.value) must(/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9_-]+$/.test(b.value),'Invitation WhatsApp invalide.',422);
+    const b=await input(z.object({key:z.enum(['publisher','association_label','wait_days','minimum_cohort','parent_session_hours','parent_link_minutes','retention_days','outreach_natures']),value:optional(2000)}));
     if(b.key==='outreach_natures'&&b.value) {
       let raw:unknown;
       try { raw=JSON.parse(b.value); } catch { throw new Failure(422,'Saisissez un objet JSON de codes et libellés.'); }

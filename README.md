@@ -40,7 +40,7 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 1. Rattachez la zone `aefe-parlonsvrai.org` au compte Cloudflare. La configuration `wrangler.toml` utilise la base D1 existante `aefe-parlonsvrai` avec le binding `DB`.
 2. Configurez `CONTACT_KEY`, `PHONE_INDEX_KEY`, `BOOTSTRAP_TOKEN`, `TURNSTILE_SITE_KEY` et `TURNSTILE_SECRET` avec `npx wrangler secret put NOM`. Associez le widget Turnstile à `aefe-parlonsvrai.org`. Utilisez un budget CPU Workers adapté au hachage PBKDF2 des connexions.
 3. Appliquez les migrations avec `npx wrangler d1 migrations apply DB --remote`. Les chiffres financiers sont intégrés aux migrations. Après prévisualisation et génération du SQL de l’annuaire comme indiqué ci-dessus, chargez-le avec `npx wrangler d1 execute DB --remote --file /tmp/aefe-directory.sql`.
-4. Exécutez `npm run deploy`, puis initialisez le premier administrateur. Renseignez l’identité et le contact de l’éditeur, le numéro WhatsApp privé et l’URL d’invitation. Vérifiez la notice de confidentialité et les parcours avec l’éditeur avant d’accepter de vrais dépôts.
+4. Exécutez `npm run deploy`, puis initialisez le premier administrateur. Renseignez l’identité de l’éditeur. Les liens publics de contact et le QR code pointent vers l’invitation officielle de la communauté WhatsApp. Vérifiez la notice de confidentialité et les parcours avec l’éditeur avant d’accepter de vrais dépôts.
 
 Pour un déploiement depuis GitHub avec Workers Builds, utilisez `npm run build` comme commande de build et `npx wrangler deploy` comme commande de déploiement. Le développement utilise `wrangler.local.toml` via `npm run dev`.
 

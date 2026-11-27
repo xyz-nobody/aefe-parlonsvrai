@@ -47,10 +47,15 @@ export function Select({options,value,onChange,placeholder,name,required=false}:
 export function Page({title,intro,children}:{title:string;intro?:string;children:ReactNode}) {
   return <main id="main" className="wrap inner"><div className="pagehead"><h1>{title}</h1>{intro&&<p>{intro}</p>}</div>{children}</main>;
 }
-export function WhatsApp({message,children,group=false,button=false}:{message?:string;children?:ReactNode;group?:boolean;button?:boolean}) {
-  const c=useConfig();
-  const href=group?c.group:c.whatsapp?'https://wa.me/'+c.whatsapp.replace(/^\+/,'')+(message?'?text='+encodeURIComponent(message):''):'';
-  return href?<a className={button?'button secondary':undefined} href={href} target="_blank" rel="noreferrer">{children??(group?'Rejoindre le groupe WhatsApp':'Contacter l’équipe sur WhatsApp')}</a>:<span className="unavailable">{group?'Invitation au groupe à venir':'Contact WhatsApp à venir'}</span>;
+const communityInvite='https://chat.whatsapp.com/FgKonTRGXBJDsDx1Wt9SwX';
+export function WhatsApp({children,button=false}:{children?:ReactNode;button?:boolean}) {
+  return <a className={button?'button secondary':undefined} href={communityInvite} target="_blank" rel="noreferrer">{children??'Rejoindre la communauté WhatsApp'}</a>;
+}
+export function WhatsAppQr(){
+  return <figure className="whatsapp-qr">
+    <img src="/whatsapp-community-qr.svg" width="144" height="144" alt="Code QR de l’invitation à la communauté WhatsApp" loading="lazy"/>
+    <figcaption>Scannez avec votre téléphone</figcaption>
+  </figure>;
 }
 interface Widget {render(element:HTMLElement,options:Row):string;remove(id:string):void;reset(id:string):void;}
 let widgetScript:Promise<Widget>|undefined;
@@ -94,7 +99,7 @@ export function SchoolPicker({value,change}:{value:string;change:(id:string)=>vo
       <Field label="Pays"><Select options={places(schools.map(s=>s.country))} value={country} onChange={v=>{setCountry(v);setCity('');change('');}} placeholder="Choisir un pays" required /></Field>
       <Field label="Ville"><Select options={places(schools.filter(s=>s.country===country).map(s=>s.city))} value={city} onChange={v=>{setCity(v);change('');}} placeholder="Choisir une ville" required /></Field>
       <Field label="Établissement / campus"><Select options={Object.fromEntries(schools.filter(s=>s.country===country&&s.city===city).map(s=>[s.id,s.name+(s.campus?' · '+s.campus:'')]))} value={value} onChange={change} placeholder="Choisir un établissement" required /></Field>
-      {!schools.length&&<p>Annuaire en attente d’import. <a href="/correction?type=school">Demander l’ajout d’un établissement</a>.</p>}
+      {!schools.length&&<p>Annuaire en attente d’import. <a href="/correction">Demander l’ajout d’un établissement</a>.</p>}
     </div>;
   }}</Load>;
 }
@@ -110,7 +115,7 @@ export function ConsentFields({school,value,change,stats=false}:{school:string;v
     {data.error&&<p role="alert">{data.error}</p>}
     {school&&!data.data&&!data.error&&<p role="status">Chargement des associations…</p>}
     {associations.map(a=><label className="check" key={a.id}><input type="checkbox" checked={value.associations.includes(a.id)} onChange={e=>change({...value,associations:e.target.checked?[...value.associations,a.id]:value.associations.filter(x=>x!==a.id)})}/>{a.name}</label>)}
-    {school&&data.data&&!associations.length&&<p>Aucune association référencée. <a href="/correction?type=school">Suggérer un ajout</a>.</p>}
+    {school&&data.data&&!associations.length&&<p>Aucune association référencée. <a href="/correction">Suggérer un ajout</a>.</p>}
     {Object.entries(identityCategories).map(([k,label])=><label className="check" key={k}><input type="checkbox" checked={value[k as 'press']} onChange={e=>change({...value,[k]:e.target.checked})}/>{label} vérifiés et habilités</label>)}
     <label className="check"><input type="checkbox" checked={value.public} onChange={e=>change({...value,public:e.target.checked})}/>Proposer une version publique à approuver avant publication</label>
     {stats&&<label className="check"><input type="checkbox" checked={value.stats} onChange={e=>change({...value,stats:e.target.checked})}/>Contribuer aux statistiques publiques agrégées après contrôle</label>}

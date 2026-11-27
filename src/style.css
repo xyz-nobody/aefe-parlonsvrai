@@ -862,3 +862,44 @@ code {
     grid-template-columns:1fr;
   }
 }
+
+.contact-community {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:1.75rem;
+}
+
+.contact-community .button + p {
+  margin-top:.8rem;
+  margin-bottom:0;
+}
+
+.whatsapp-qr {
+  margin:0;
+  padding:1rem;
+  text-align:center;
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:.75rem;
+}
+
+.whatsapp-qr img {
+  display:block;
+  margin-inline:auto;
+}
+
+.whatsapp-qr figcaption {
+  font-size:.85rem;
+  color:var(--muted);
+}
+
+@media(max-width:700px) {
+  .contact-community {
+    grid-template-columns:1fr;
+  }
+
+  .whatsapp-qr {
+    display:none;
+  }
+}
