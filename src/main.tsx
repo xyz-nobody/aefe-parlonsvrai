@@ -29,7 +29,7 @@ function App(){
   };
   return <Config.Provider value={cfg.data??{}}>
     <a className="skip" href="#main">Aller au contenu</a>
-    <header className="header"><div className="wrap top"><a className="brand" href="/"><img src="/logo.png" alt="AEFE — Parlons Vrai" width="1536" height="1024"/></a><nav aria-label="Navigation principale">{nav.map(([href,label])=><a key={href} href={href} aria-current={path.startsWith(href)?'page':undefined}>{label}</a>)}</nav><a className="button top-action secondary" href="/suivi">Mon suivi</a></div></header>
+    <header className="header"><div className="wrap top"><a className="brand" href="/"><img src="/logo-header.webp" alt="AEFE — Parlons Vrai" width="1246" height="148"/></a><nav aria-label="Navigation principale">{nav.map(([href,label])=><a key={href} href={href} aria-current={path.startsWith(href)?'page':undefined}>{label}</a>)}</nav><a className="button top-action secondary" href="/suivi">Mon suivi</a></div></header>
     {render()}
     <footer><div className="wrap footer"><div><a className="brand" href="/">AEFE — Parlons Vrai</a><p>Plateforme indépendante, non affiliée à l’AEFE ni aux établissements du réseau.</p></div><nav aria-label="Informations"><a href="/charte">Charte de publication</a><a href="/confidentialite">Confidentialité</a><a href="/mentions-legales">Mentions légales</a><a href="/correction">Correction ou retrait</a></nav><nav aria-label="Accès"><a href="/connexion">Connexion professionnelle</a><a href="/suivi">Suivi personnel</a><WhatsApp/><WhatsApp group/></nav></div></footer>
   </Config.Provider>;

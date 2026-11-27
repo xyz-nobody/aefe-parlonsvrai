@@ -82,7 +82,7 @@ p {
   align-items:center;
   justify-content:space-between;
   gap:1rem;
-  min-height:116px;
+  min-height:82px;
 }
 
 .brand {
@@ -125,7 +125,7 @@ p {
 
 .hero-grid {
   display:grid;
-  grid-template-columns:1.16fr 1fr;
+  grid-template-columns:1.06fr 1fr;
   align-items:center;
   gap:clamp(1.4rem,4vw,4.4rem);
   padding-block:clamp(3rem,6.5vw,6rem);
@@ -173,9 +173,9 @@ p {
   margin:0;
   justify-self:end;
   width:100%;
-  max-width:560px;
+  max-width:600px;
   background:#fff;
-  padding:clamp(.6rem,1.6vw,1.3rem);
+  padding:clamp(.45rem,1.2vw,1rem);
   border-radius:.85rem;
   box-shadow:0 22px 48px #05132565;
 }
@@ -713,7 +713,7 @@ code {
     padding-block:2.6rem;
   }
   .hero-art {
-    max-width:520px;
+    max-width:560px;
     justify-self:start;
   }
   .hero h1 {

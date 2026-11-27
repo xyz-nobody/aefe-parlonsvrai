@@ -23,7 +23,7 @@ export function Home(){
         <div className="buttons"><a className="button primary" href="/deposer">Déposer une doléance</a><a className="button secondary" href="/doleances">Consulter les doléances</a></div>
         <p className="hero-note"><span aria-hidden="true"/> {disclaimer}</p>
       </div>
-      <figure className="hero-art"><img src="/logo.png" width="1536" height="1024" alt="" fetchPriority="high"/></figure>
+      <figure className="hero-art"><img src="/logo.webp" width="1536" height="1024" alt="" fetchPriority="high"/></figure>
     </div></section>
     <section className="wrap section"><p className="eyebrow">COMMENT PARTICIPER</p><h2>Du dépôt au suivi</h2><p className="section-lead">Votre récit reste privé. Vous choisissez à qui une version préparée peut être communiquée.</p>
     <div className="grid four steps">{[
