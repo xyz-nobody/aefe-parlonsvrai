@@ -25,6 +25,18 @@ export function Home(){
       </div>
       <figure className="hero-art"><img src="/logo.webp" width="1536" height="1024" alt="" fetchPriority="high"/></figure>
     </div></section>
+    <section className="independent" aria-labelledby="role-ape">
+      <div className="wrap band">
+        <Icon name="mission"/>
+        <div>
+          <h2 id="role-ape">Les APE portent la voix des parents</h2>
+          <p><strong>Les associations de parents d’élèves (APE) ont pour rôle de représenter les familles et de relayer leurs besoins auprès des établissements.</strong></p>
+          <p>AEFE — Parlons Vrai s’en tient à son rôle d’outil de communication. Le site permet aux parents de signaler une difficulté, aux associations de s’en saisir et aux journalistes et autres interlocuteurs habilités de mieux comprendre les dysfonctionnements signalés. Les informations privées sont partagées selon les choix des parents.</p>
+          <p>{independence}</p>
+          <p>Le code source du projet est sous licence AGPLv3.</p>
+        </div>
+      </div>
+    </section>
     <section className="wrap section"><p className="eyebrow">COMMENT PARTICIPER</p><h2>Du dépôt au suivi</h2><p className="section-lead">Votre récit reste privé. Vous choisissez à qui une version préparée peut être communiquée.</p>
     <div className="grid four steps">{[
       ['submit','Déposer','Décrivez les faits et la réponse souhaitée, depuis votre téléphone ou votre ordinateur.'],
@@ -32,7 +44,6 @@ export function Home(){
       ['share','Choisir le partage','Autorisez, si vous le souhaitez, certaines associations ou catégories habilitées, ou proposez une version publique.'],
       ['track','Suivre','Consultez vos dossiers, vos démarches et les avancées depuis votre lien personnel.']
     ].map(([icon,title,body])=><article className="card" key={title}><Icon name={icon}/><h3>{title}</h3><p>{body}</p></article>)}</div><a className="textlink" href="/methode">Lire la méthode de vérification</a></section>
-    <section className="independent"><div className="wrap band"><Icon name="mission"/><div><h2>Une initiative indépendante</h2><p>{independence}</p><p>Le code source du projet est sous licence AGPLv3.</p></div></div></section>
     <section className="wrap section"><p className="eyebrow">LE SUIVI PUBLIC</p><h2>Doléances et dialogue</h2><div className="grid two">
       <article className="card"><h3>Dernières doléances publiées</h3><Load state={list}>{(d:Row)=>d.items.length?d.items.slice(0,3).map((r:Row)=><div className="listline" key={r.id}><a href={'/doleances/'+r.id}>{r.title}</a><span>{r.city} · {r.country} · {follow[r.followup]}</span></div>):<p>Aucune doléance publique pour le moment.</p>}</Load><a className="textlink" href="/doleances">Voir le tableau public</a></article>
       <article className="card"><h3>Dialogue avec les établissements</h3><Load state={metrics}>{(d:Row)=>d.masked?<p>Effectif insuffisant pour afficher les indicateurs.</p>:d.metrics?.total?<><strong className="big">{d.metrics.total}</strong><p>Démarches suivies · {d.metrics.answered} avec une réponse de fond</p></>:<p>Les indicateurs paraîtront lorsque des démarches auront été autorisées et validées.</p>}</Load><a className="textlink" href="/demarches">Voir les démarches et indicateurs</a></article>
