@@ -16,12 +16,14 @@ export function Home(){
   const list=useData('/cases'), metrics=useData('/kpis'), actions=useData('/actions');
   return <main id="main">
     <section className="hero"><div className="wrap hero-grid">
-      <div><p className="eyebrow">LE RÉSEAU MONDIAL · TOUTES LES FAMILLES</p>
-      <h1>La voix des familles,<br/>des engagements <em>suivis</em>,<br/>des changements<br className="desktop"/> pour les élèves.</h1>
-      <p className="lead">Une initiative citoyenne pour documenter les difficultés, porter des demandes collectives et suivre les réponses dans le réseau d’enseignement français à l’étranger.</p>
-      <div className="buttons"><a className="button primary" href="/deposer">Déposer une doléance</a><a className="button secondary" href="/doleances">Consulter les doléances</a></div>
-      <p className="hero-note"><span aria-hidden="true"/> {disclaimer}</p></div>
-      <div className="hero-art"><img src="/logo.png" width="1536" height="1024" alt="Logo AEFE — Parlons Vrai, enfants, livre ouvert et carte du monde"/></div>
+      <div className="hero-copy">
+        <p className="eyebrow">ENSEIGNEMENT FRANÇAIS À L’ÉTRANGER</p>
+        <h1>La voix des familles.<br/><em>Des réponses pour les élèves.</em></h1>
+        <p className="lead">Documentez une difficulté, portez une demande collective et suivez les engagements pris dans le réseau mondial d’enseignement français à l’étranger.</p>
+        <div className="buttons"><a className="button primary" href="/deposer">Déposer une doléance</a><a className="button secondary" href="/doleances">Consulter les doléances</a></div>
+        <p className="hero-note"><span aria-hidden="true"/> {disclaimer}</p>
+      </div>
+      <figure className="hero-art"><img src="/logo.png" width="1536" height="1024" alt="" fetchPriority="high"/></figure>
     </div></section>
     <section className="wrap section"><p className="eyebrow">COMMENT PARTICIPER</p><h2>Du dépôt au suivi</h2><p className="section-lead">Votre récit reste privé. Vous choisissez à qui une version préparée peut être communiquée.</p>
     <div className="grid four steps">{[
@@ -35,19 +37,71 @@ export function Home(){
       <article className="card"><h3>Dernières doléances publiées</h3><Load state={list}>{(d:Row)=>d.items.length?d.items.slice(0,3).map((r:Row)=><div className="listline" key={r.id}><a href={'/doleances/'+r.id}>{r.title}</a><span>{r.city} · {r.country} · {follow[r.followup]}</span></div>):<p>Aucune doléance publique pour le moment.</p>}</Load><a className="textlink" href="/doleances">Voir le tableau public</a></article>
       <article className="card"><h3>Dialogue avec les établissements</h3><Load state={metrics}>{(d:Row)=>d.masked?<p>Effectif insuffisant pour afficher les indicateurs.</p>:d.metrics?.total?<><strong className="big">{d.metrics.total}</strong><p>Démarches suivies · {d.metrics.answered} avec une réponse de fond</p></>:<p>Les indicateurs paraîtront lorsque des démarches auront été autorisées et validées.</p>}</Load><a className="textlink" href="/demarches">Voir les démarches et indicateurs</a></article>
     </div><h3 className="recent">Actions récentes</h3><Load state={actions}>{(rows:Row[])=>rows.length?rows.map(a=><div className="listline" key={a.id}><a href={'/doleances/'+a.request}>{a.type} · {a.title}</a><span>{a.organization} · {dateLabel(a.date)} · {a.state}</span></div>):<p className="muted">Aucune action publiée pour le moment.</p>}</Load></section>
-    <section className="wash"><div className="wrap section"><Finance/><aside className="legal"><h3>Exemple : le cadre franco-marocain</h3><blockquote>« Les établissements relevant du droit français sont placés sous l’autorité de l’Ambassade de France au Maroc. »</blockquote><p>Cette disposition concerne les établissements relevant du droit français dans le champ de cette convention au Maroc. Elle ne s’applique pas indistinctement à tous les établissements homologués ni aux autres pays.</p><p>Article 7 du second protocole administratif et financier annexé à la convention franco-marocaine, publiée par le décret n° 2010-857 du 23 juillet 2010.</p><div className="buttons"><a href="https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000022512313">Décret sur Légifrance</a><a href="https://www.assemblee-nationale.fr/13/projets/pl0300.asp">Dossier parlementaire</a></div></aside></div></section>
+    <section id="finances" className="finance-section"><div className="wrap section"><Finance/><aside className="legal"><h3>Exemple : le cadre franco-marocain</h3><blockquote>« Les établissements relevant du droit français sont placés sous l’autorité de l’Ambassade de France au Maroc. »</blockquote><p>Cette disposition concerne les établissements relevant du droit français dans le champ de cette convention au Maroc. Elle ne s’applique pas indistinctement à tous les établissements homologués ni aux autres pays.</p><p>Article 7 du second protocole administratif et financier annexé à la convention franco-marocaine, publiée par le décret n° 2010-857 du 23 juillet 2010.</p><div className="buttons"><a href="https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000022512313">Décret sur Légifrance</a><a href="https://www.assemblee-nationale.fr/13/projets/pl0300.asp">Dossier parlementaire</a></div></aside></div></section>
     <section className="wrap section"><h2>Accès habilités</h2><div className="grid two"><article className="card"><h3>{useConfig().associationLabel??'Associations de parents d’élèves'}</h3><p>Les représentants mandatés consultent les dossiers partagés dans leurs établissements et peuvent proposer une position ou une mise à jour.</p><WhatsApp message="Bonjour, je souhaite demander un accès pour une association de parents d’élèves.">Demander un accès association</WhatsApp></article><article className="card"><h3>Observateurs en lecture seule</h3><p>Les journalistes, élus de la République et fonctionnaires accèdent aux versions autorisées dans le périmètre de leur habilitation.</p><WhatsApp message="Bonjour, je souhaite demander un accès observateur en lecture seule.">Demander un accès observateur</WhatsApp></article></div><a className="textlink" href="/connexion">Connexion professionnelle</a></section>
     <section className="wash"><div className="wrap section faq"><h2>Questions fréquentes</h2>{questions.map(([q,a])=><details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div></section>
     <section className="wrap section contact" id="contact"><h2>Échanger avec l’équipe</h2><p>Écrivez à l’équipe en privé pour faire vérifier votre dépôt ou demander un accès. Le groupe communautaire est facultatif. Votre numéro peut y être visible par les autres membres.</p><div className="buttons"><WhatsApp button/><WhatsApp group button/></div></section>
   </main>;
 }
+const money = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
+function amount(row: Row) {
+  return `${money.format(row.amount)} ${row.unit}`;
+}
+
+function FinanceOverview({rows}:{rows:Row[]}) {
+  const operating=rows.find(r=>r.id==='scsp');
+  const intervention=rows.find(r=>r.id==='intervention');
+  const tax=rows.find(r=>r.id==='plf-1401');
+  const canSum=operating && intervention && operating.year===intervention.year
+    && operating.unit===intervention.unit && operating.source===intervention.source
+    && operating.execution===intervention.execution;
+  return <div className="finance-overview">
+    <article className="finance-panel">
+      <h3>Ce que l’État finance pour l’AEFE</h3>
+      {canSum ? <>
+        <p className="finance-period">{operating.year} · Crédits exécutés</p>
+        <strong className="finance-amount">{amount({...operating,amount:operating.amount+intervention.amount})}</strong>
+        <p>Fonctionnement et intervention de l’agence.</p>
+        <dl className="finance-breakdown">
+          <div><dt>Fonctionnement</dt><dd>{amount(operating)}</dd></div>
+          <div><dt>Intervention</dt><dd>{amount(intervention)}</dd></div>
+        </dl>
+        <a href={operating.source}>{operating.organization} · {operating.locator}</a>
+      </> : <p>Les montants validés figurent dans le détail des sources.</p>}
+    </article>
+    <article className="finance-panel finance-tax">
+      <h3>Impôts des non-résidents, tous impôts confondus</h3>
+      <strong className="finance-unavailable">Total récent non établi</strong>
+      <p>Les sources consultées couvrent des impôts ou des groupes de contribuables différents.</p>
+      {tax && <div className="finance-reference">
+        <strong>{amount(tax)}</strong>
+        <span>{tax.year} · Ligne budgétaire 1401</span>
+        <p>{tax.label}.</p>
+        <a href={tax.source}>{tax.organization} · {tax.locator}</a>
+      </div>}
+    </article>
+  </div>;
+}
+
 function Finance(){
   const data=useData('/finance');
   const sections:Record<string,string>={A:'Frais de scolarité et contributions des établissements',B:'Subventions publiques et aides à la scolarité',C:'Recettes fiscales dans les périmètres documentés'};
-  return <><h2>Les familles contribuent. Leur voix doit compter.</h2><p className="section-lead">Les familles participent au financement de l’enseignement français à l’étranger par les frais de scolarité, aux côtés des financements publics. Certaines acquittent également des impôts et, selon leur situation, des prélèvements sociaux en France. Nous demandons de la transparence sur les ressources, une écoute effective et un suivi public des engagements pris, au bénéfice des élèves.</p>
-  <blockquote>« Nous ne demandons pas la charité : nous demandons des comptes clairs, un dialogue réel et des engagements suivis d’effets. » <cite>Position du collectif</cite></blockquote>
-  <p>La résidence fiscale et la nationalité répondent à des critères différents. Toute famille a voix au chapitre, quelle que soit sa contribution fiscale. Les recettes des entreprises et des personnes physiques relèvent de périmètres distincts. Les prélèvements sociaux dépendent de la situation et des revenus. <a href="https://www.impots.gouv.fr/international-particulier/questions/je-suis-non-resident-suis-je-redevable-des-contributions">Règles de la DGFiP</a></p>
-  <Load state={data}>{(rows:Row[])=>Object.entries(sections).map(([key,label])=><details key={key} className="financial"><summary>{label}</summary>{rows.some(r=>r.section===key)?<div className="tablewrap"><table><thead><tr><th>Montant</th><th>Périmètre</th><th>Source et méthode</th></tr></thead><tbody>{rows.filter(r=>r.section===key).map(r=><tr key={r.id}><td><strong>{new Intl.NumberFormat('fr-FR').format(r.amount)} {r.unit}</strong><br/>{r.year} · {r.execution}</td><td>{r.label}<br/>{r.scope} · {r.basis}</td><td>{r.methodology}<br/><a href={r.source}>{r.organization} · {r.locator}</a></td></tr>)}</tbody></table></div>:<p>Aucun chiffre validé à afficher.</p>}</details>)}</Load></>;
+  return <>
+    <div className="finance-heading">
+      <p className="eyebrow">FINANCEMENT DU RÉSEAU</p>
+      <h2>Les familles contribuent.<br/>Leur voix doit compter.</h2>
+      <p className="section-lead">Les frais de scolarité et les financements publics font vivre le réseau. Certaines familles versent aussi des impôts et des prélèvements sociaux en France. Nous demandons des comptes clairs et un suivi public des engagements pris pour les élèves.</p>
+    </div>
+    <Load state={data}>{(rows:Row[])=><>
+      <FinanceOverview rows={rows}/>
+      <p className="finance-note">Les crédits couvrent les deux postes indiqués de l’AEFE. Les recettes fiscales alimentent le budget général selon leur propre périmètre. Toute famille a voix au chapitre, quelle que soit sa situation fiscale.</p>
+      {Object.entries(sections).map(([key,label])=><details key={key} className="financial"><summary>{label}</summary>
+        {key==='C' && <p>Pour 2020, un rapport parlementaire distingue environ <strong>1,6 Md€</strong> d’impositions perçues sur les particuliers non-résidents et <strong>3,3 Md€</strong> de montants perçus au titre des entreprises étrangères dans le périmètre de la DINR. Les impôts locaux sont hors de ce périmètre. <a href="https://www.assemblee-nationale.fr/dyn/opendata/RAPPANR5L15B4195-a25.html">Assemblée nationale · données 2020</a></p>}
+        {rows.some(r=>r.section===key)?<div className="tablewrap"><table><thead><tr><th>Montant</th><th>Périmètre</th><th>Source et méthode</th></tr></thead><tbody>{rows.filter(r=>r.section===key).map(r=><tr key={r.id}><td><strong>{amount(r)}</strong><br/>{r.year} · {r.execution}</td><td>{r.label}<br/>{r.scope} · {r.basis}</td><td>{r.methodology}<br/><a href={r.source}>{r.organization} · {r.locator}</a></td></tr>)}</tbody></table></div>:<p>Aucun chiffre validé à afficher.</p>}
+      </details>)}
+    </>}</Load>
+    <blockquote className="finance-quote">« Nous ne demandons pas la charité : nous demandons des comptes clairs, un dialogue réel et des engagements suivis d’effets. » <cite>Position du collectif</cite></blockquote>
+  </>;
 }
 function Filters({values,change,kpi=false,cases=false}:{values:Row;change:(v:Row)=>void;kpi?:boolean;cases?:boolean}){
   const cfg=useConfig();
