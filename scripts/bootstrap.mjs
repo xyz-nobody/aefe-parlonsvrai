@@ -5,7 +5,7 @@ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const base32=buf=>buf.reduce((s,b)=>s+b.toString(2).padStart(8,'0'),'').match(/.{1,5}/g).map(b=>alphabet[parseInt(b.padEnd(5,'0'),2)]).join('');
 const rl=createInterface({input:process.stdin,output:process.stdout});
 const origin=process.argv[2]??'http://localhost:8787';
-if(!/^https:\/\/(preprod\.)?aefe-parlonsvrai\.org$|^http:\/\/localhost:8787$/.test(origin)) throw new Error('Origine inattendue.');
+if(!/^https:\/\/aefe-parlonsvrai\.org$|^http:\/\/localhost:8787$/.test(origin)) throw new Error('Origine inattendue.');
 try {
   const key=process.env.BOOTSTRAP_TOKEN;
   if(!key || key.length<32) throw new Error('Chargez BOOTSTRAP_TOKEN dans l’environnement du processus.');

@@ -18,22 +18,6 @@ binding = "DB"
 database_name = "aefe-parlonsvrai-local"
 database_id = "00000000-0000-4000-8000-000000000001"
 
-[env.staging]
-name = "aefe-parlonsvrai-staging"
-
-[env.staging.vars]
-APP_ENV = "staging"
-PUBLIC_ORIGIN = "https://preprod.aefe-parlonsvrai.org"
-
-[[env.staging.routes]]
-pattern = "preprod.aefe-parlonsvrai.org"
-custom_domain = true
-
-[[env.staging.d1_databases]]
-binding = "DB"
-database_name = "aefe-parlonsvrai-staging"
-database_id = "00000000-0000-4000-8000-000000000002"
-
 [env.production]
 name = "aefe-parlonsvrai"
 
@@ -48,10 +32,7 @@ custom_domain = true
 [[env.production.d1_databases]]
 binding = "DB"
 database_name = "aefe-parlonsvrai"
-database_id = "00000000-0000-4000-8000-000000000003"
-
-[env.staging.triggers]
-crons = ["17 3 * * *"]
+database_id = "eb22e383-36e3-42fb-83e4-4ca1d194808b"
 
 [env.production.triggers]
 crons = ["17 3 * * *"]
