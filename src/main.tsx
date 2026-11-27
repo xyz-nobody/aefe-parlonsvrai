@@ -16,7 +16,7 @@ function App(){
     if(path==='/deposer'||path==='/soutenir')return <Deposit support={path==='/soutenir'}/>;
     if(path==='/doleances')return <Cases/>;
     if(parts[1]==='doleances'&&parts.length===3)return <CaseDetail id={parts[2]}/>;
-    if(path==='/api')return <Associations/>;
+    if(path==='/ape')return <Associations/>;
     if(path==='/remerciements')return <Thanks/>;
     if(path==='/annuaire')return <Directory/>;
     if(parts[1]==='annuaire'&&parts.length===3)return <Directory id={parts[2]}/>;
@@ -34,7 +34,7 @@ function App(){
     <a className="skip" href="#main">Aller au contenu</a>
     <header className="header"><div className="wrap top"><a className="brand" href="/"><img src="/logo-header.webp" alt="AEFE — Parlons Vrai" width="1246" height="148"/></a><nav aria-label="Navigation principale">{nav.map(([href,label])=><a key={href} href={href} aria-current={path.startsWith(href)?'page':undefined}>{label}</a>)}</nav><a className="button top-action secondary" href="/suivi">Mon suivi</a></div></header>
     {render()}
-    <footer><div className="wrap footer"><div><a className="brand" href="/">AEFE — Parlons Vrai</a><p>Plateforme indépendante, non affiliée à l’AEFE ni aux établissements du réseau.</p></div><nav aria-label="Informations"><a href="/charte">Charte de publication</a><a href="/confidentialite">Confidentialité</a><a href="/mentions-legales">Mentions légales</a><a href="/api">Associations de parents</a><a href="/remerciements">Remerciements</a><a href="/correction">Correction ou retrait</a><a href="https://github.com/xyz-nobody/aefe-parlonsvrai">Code source sur GitHub</a></nav><nav aria-label="Accès"><a href="/connexion">Connexion professionnelle</a><a href="/suivi">Suivi personnel</a><WhatsApp/></nav></div></footer>
+    <footer><div className="wrap footer"><div><a className="brand" href="/">AEFE — Parlons Vrai</a><p>Plateforme indépendante, non affiliée à l’AEFE ni aux établissements du réseau.</p></div><nav aria-label="Informations"><a href="/charte">Charte de publication</a><a href="/confidentialite">Confidentialité</a><a href="/mentions-legales">Mentions légales</a><a href="/ape">Associations de parents</a><a href="/remerciements">Remerciements</a><a href="/correction">Correction ou retrait</a><a href="https://github.com/xyz-nobody/aefe-parlonsvrai">Code source sur GitHub</a></nav><nav aria-label="Accès"><a href="/connexion">Connexion professionnelle</a><a href="/suivi">Suivi personnel</a><WhatsApp/></nav></div></footer>
   </Config.Provider>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

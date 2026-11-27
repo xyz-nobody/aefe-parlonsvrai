@@ -37,7 +37,7 @@ export function Thanks() {
         <p>Je remercie Anas, du groupe Renouveau, pour son aide dans la création du site AEFE — Parlons Vrai.</p>
         <p>Renouveau est une liste de parents d’élèves du lycée Descartes, à Rabat, au Maroc.</p>
         <AssociationWhatsApp invite={renouveauWhatsApp}/>
-        <a href="/api">Voir les associations et groupes de parents à Rabat</a>
+        <a href="/ape">Voir les associations et groupes de parents à Rabat</a>
       </div>
     </article>
   </Page>;

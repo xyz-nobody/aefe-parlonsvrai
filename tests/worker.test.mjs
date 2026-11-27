@@ -57,7 +57,7 @@ test('Routage et contrôle CSRF, même origine et JSON uniquement',async()=>{
   const r=await bulk('/api/inconnue');
   assert.equal(r.status,404);assert.equal(typeof r.body.error,'string');
   assert.equal((await bulk('/')).status,200);
-  for(const page of ['/api','/api/','/remerciements']) {
+  for(const page of ['/ape','/ape/','/remerciements']) {
     const result=await bulk(page);
     assert.equal(result.status,200);
     assert.match(result.headers.get('Content-Type'),/text\/html/);
