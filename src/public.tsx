@@ -15,7 +15,7 @@ function Icon({name}:{name:string}) {return <span className="icon" aria-hidden="
 export function Home(){
   const list=useData('/cases'), metrics=useData('/kpis'), actions=useData('/actions');
   return <main id="main">
-    <section className="hero"><div className="wrap hero-grid">
+    <section className="hero"><div className="wrap hero-layout"><div className="hero-grid">
       <div className="hero-copy">
         <p className="eyebrow">ENSEIGNEMENT FRANÇAIS À L’ÉTRANGER</p>
         <h1>La voix des familles.<br/><em>Des réponses pour les élèves.</em></h1>
@@ -24,19 +24,21 @@ export function Home(){
         <p className="hero-note"><span aria-hidden="true"/> {disclaimer}</p>
       </div>
       <figure className="hero-art"><img src="/logo.webp" width="1536" height="1024" alt="" fetchPriority="high"/></figure>
-    </div></section>
-    <section className="independent" aria-labelledby="role-ape">
-      <div className="wrap band">
-        <Icon name="mission"/>
+    </div>
+    <section className="hero-ape" aria-labelledby="role-ape">
+      <h2 id="role-ape"><Icon name="mission"/>Les APE portent la voix des parents</h2>
+      <div className="hero-ape-copy">
         <div>
-          <h2 id="role-ape">Les APE portent la voix des parents</h2>
           <p><strong>Les associations de parents d’élèves (APE) ont pour rôle de représenter les familles et de relayer leurs besoins auprès des établissements.</strong></p>
           <p>AEFE — Parlons Vrai s’en tient à son rôle d’outil de communication. Le site permet aux parents de signaler une difficulté, aux associations de s’en saisir et aux journalistes et autres interlocuteurs habilités de mieux comprendre les dysfonctionnements signalés. Les informations privées sont partagées selon les choix des parents.</p>
+        </div>
+        <div>
           <p>{independence}</p>
-          <p>Le code source du projet est sous licence AGPLv3.</p>
+          <p className="hero-license">Le code source du projet est sous licence AGPLv3.</p>
         </div>
       </div>
     </section>
+    </div></section>
     <section className="wrap section"><p className="eyebrow">COMMENT PARTICIPER</p><h2>Du dépôt au suivi</h2><p className="section-lead">Votre récit reste privé. Vous choisissez à qui une version préparée peut être communiquée.</p>
     <div className="grid four steps">{[
       ['submit','Déposer','Décrivez les faits et la réponse souhaitée, depuis votre téléphone ou votre ordinateur.'],
