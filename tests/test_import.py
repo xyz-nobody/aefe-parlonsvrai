@@ -14,9 +14,11 @@ class ImportTest(unittest.TestCase):
         db = sqlite3.connect(":memory:")
         db.executescript((ROOT / "migrations/0001_core.sql").read_text())
         db.executescript((ROOT / "migrations/0006_directory_sources.sql").read_text())
-        rows, report = directory.parse(ROOT / "data/homologation-2026-2027.csv")
-        self.assertEqual(report["accepted"], 640)
+        rows, report = directory.parse(ROOT / "data/annuaire-2026-2027.csv")
+        self.assertEqual(report["accepted"], 642)
         self.assertFalse(report["conflicts"])
+        self.assertEqual(report["active"], 640)
+        self.assertEqual(sum(r["status"] == "partner" for r in rows), 419)
         fields = dict(rows[0])
         fields.update(source_key=rows[0]["source_key"] + ":campus", campus="Deuxième implantation")
         rows.append(fields)
@@ -28,7 +30,7 @@ class ImportTest(unittest.TestCase):
         db.execute("UPDATE schools SET name='Correction', locked=1 WHERE id=?", (before,))
         db.executescript(cmd)
         self.assertEqual(db.execute("SELECT id,name FROM schools WHERE source_key=?", (key,)).fetchone(), (before, "Correction"))
-        self.assertEqual(db.execute("SELECT count(*) FROM schools").fetchone()[0], 641)
+        self.assertEqual(db.execute("SELECT count(*) FROM schools").fetchone()[0], 643)
         self.assertEqual(db.execute("SELECT count(*) FROM imports").fetchone()[0], 1)
 
 

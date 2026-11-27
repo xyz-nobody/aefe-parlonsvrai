@@ -2,7 +2,7 @@
 
 Application indépendante destinée aux familles du réseau mondial d’enseignement français à l’étranger. React et Vite compilent l’interface française. Un Worker TypeScript sert les fichiers statiques et les routes JSON. D1 conserve les données textuelles. Le domaine de production est **aefe-parlonsvrai.org**.
 
-Le code source du site est sous licence [AGPLv3](LICENSE). Nous publierons en open source tous les outils que nous développerons dans le cadre de ce projet.
+Le code source du site et les scripts développés pour le projet sont publiés dans ce dépôt sous licence libre [AGPLv3](LICENSE). Tous les futurs scripts et outils du projet seront également publiés en open source. Les messages de commit sont rédigés en anglais.
 
 ## Développement local
 
@@ -13,8 +13,8 @@ npm ci
 cp .dev.vars.example .dev.vars
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 npm run db:local
-python3 scripts/import-directory.py data/homologation-2026-2027.csv
-python3 scripts/import-directory.py data/homologation-2026-2027.csv --sql /tmp/aefe-directory.sql
+python3 scripts/import-directory.py data/annuaire-2026-2027.csv
+python3 scripts/import-directory.py data/annuaire-2026-2027.csv --sql /tmp/aefe-directory.sql
 npx wrangler d1 execute DB --config wrangler.local.toml --local --file /tmp/aefe-directory.sql
 npm run dev
 ```
@@ -36,6 +36,43 @@ npm run build
 npm test
 python3 -m unittest discover -s tests -p 'test_*.py'
 ```
+
+## Scripts Python de l’annuaire
+
+Exécutez les commandes depuis la racine du dépôt. Les scripts de rapprochement et de génération SQL utilisent la bibliothèque standard de Python 3. Les deux extracteurs PDF nécessitent `pdfplumber` (`python3 -m pip install pdfplumber==0.11.11` dans un environnement virtuel).
+
+| Script | Entrées | Résultat |
+| --- | --- | --- |
+| [`extract-jorf.py`](scripts/extract-jorf.py) | PDF de l’arrêté d’homologation, téléchargé par le script ou fourni via `--pdf` | CSV des établissements, villes, pays, UAI et classes homologuées |
+| [`match-statuses.py`](scripts/match-statuses.py) | CSV d’homologation et CSV des annexes sur les statuts de gestion | CSV rapproché et rapport JSON facultatif via `--report` |
+| [`import-aefe-directory.py`](scripts/import-aefe-directory.py) | Annuaire AEFE en ligne, HTML local via `--html` ou instantané CSV via `--aefe-csv`, CSV JORF et correspondances vérifiées via `--reviewed` | Instantané AEFE, annuaire fusionné et rapport JSON des écarts |
+| [`extract-eduscol.py`](scripts/extract-eduscol.py) | PDF Éduscol des spécialités de la voie générale, téléchargé par le script ou fourni via `--pdf` | CSV complémentaire des établissements et UAI de cette liste |
+| [`import-directory.py`](scripts/import-directory.py) | CSV final de l’annuaire | Rapport de validation et, avec `--sql`, fichier SQL à exécuter avec Wrangler |
+
+### Préparer l’import D1
+
+L’instantané prêt à importer se trouve dans [`data/annuaire-2026-2027.csv`](data/annuaire-2026-2027.csv). La première commande prévisualise la couverture et les conflits. La seconde écrit le SQL localement. Le SQL conserve les clés des établissements et préserve les fiches verrouillées en administration lors d’une réimportation.
+
+```sh
+python3 scripts/import-directory.py data/annuaire-2026-2027.csv
+python3 scripts/import-directory.py data/annuaire-2026-2027.csv --sql /tmp/aefe-directory.sql
+```
+
+### Reconstituer l’annuaire depuis les sources
+
+```sh
+python3 scripts/extract-jorf.py /tmp/aefe-jorf.csv
+python3 scripts/match-statuses.py /tmp/aefe-jorf.csv data/statuts-2026-2027.csv /tmp/aefe-homologation.csv --report /tmp/aefe-statuts.json
+python3 scripts/import-aefe-directory.py \
+  --jorf /tmp/aefe-homologation.csv \
+  --reviewed data/aefe-rapprochements-valides.csv \
+  --snapshot /tmp/aefe-instantane.csv \
+  --output /tmp/aefe-annuaire.csv \
+  --report /tmp/aefe-rapprochement.json
+python3 scripts/import-directory.py /tmp/aefe-annuaire.csv
+```
+
+Ajoutez `--aefe-csv data/aefe-annuaire-2026-2027.csv` à la commande de rapprochement pour rejouer le traitement sur l’instantané publié. Pour extraire le jeu complémentaire Éduscol, exécutez `python3 scripts/extract-eduscol.py /tmp/aefe-eduscol.csv`. Les sources officielles et les écarts connus sont décrits dans le [rapport de couverture](docs/sources.md).
 
 ## Production sur Cloudflare
 

@@ -161,8 +161,35 @@ export function Directory({id}:{id?:string}){
   const [filter,set]=useState<Row>({});
   const data=useData<Row[]>(id?'/schools/'+id:'/schools');
   const summary=useConfig().summary;
-  if(id) return <Load state={data}>{(s:Row)=><Page title={s.name} intro={[s.country,s.city,s.campus].filter(Boolean).join(' · ')}><div className="card"><p><strong>{statuses[s.status]}</strong></p><p>Homologation · {s.accreditation||'À vérifier'}</p><p>Niveaux et classes · {s.levels||'À vérifier'}</p>{s.accreditation_note&&<p>Remarque officielle · {s.accreditation_note}</p>}<p>Année scolaire · {s.school_year||'À vérifier'} · UAI {s.uai||'à vérifier'}</p><p>Dernière vérification · {dateLabel(s.verified_at)}</p><a href={s.source}>Source de l’homologation</a>{s.status_source&&<p><a href={s.status_source}>Source du statut de gestion</a></p>}{s.website&&<p><a href={s.website}>Site de l’établissement</a></p>}<h2>Associations de parents d’élèves</h2>{s.associations.length?s.associations.map((a:Row)=><p key={a.id}>{a.name}</p>):<p>Aucune association référencée.</p>}<a href="/correction">Suggérer une correction ou un rattachement</a></div></Page>}</Load>;
-  return <Page title="Annuaire mondial" intro={summary?.schools?`${summary.schools} implantations chargées dans ${summary.countries} pays ou territoires · référence ${dateLabel(summary.imported_at)}. Les statuts de gestion et certains campus restent à compléter.`:'Annuaire en cours de constitution à partir des sources officielles.'}><Filters values={filter} change={set}/><Load state={data}>{(rows:Row[])=>{const selected=rows.filter(r=>Object.entries({country:'country',city:'city',school:'id',status:'status'}).every(([key,col])=>!filter[key]||filter[key]===r[col]));return selected.length?<div className="directory">{selected.map(s=><div className="listline" key={s.id}><a href={'/annuaire/'+s.id}>{s.name}{s.campus?' · '+s.campus:''}</a><span>{s.city} · {s.country} · {statuses[s.status]}</span></div>)}</div>:<div className="empty">Aucun établissement dans ce périmètre. <a href="/correction">Suggérer un établissement</a>.</div>;}}</Load></Page>;
+  if(id) return <Load state={data}>{(s:Row)=><Page title={s.name} intro={[s.country,s.city,s.campus].filter(Boolean).join(' · ')}><div className="card"><p><strong>{statuses[s.status]}</strong></p><p>Homologation · {s.accreditation||'À vérifier'}</p><p>Niveaux et classes · {s.levels||'À vérifier'}</p>{s.accreditation_note&&<p>Remarque officielle · {s.accreditation_note}</p>}<p>Année scolaire · {s.school_year||'À vérifier'} · UAI {s.uai||'à vérifier'}</p><p>Dernière vérification · {dateLabel(s.verified_at)}</p><a href={s.source}>{s.accreditation?'Source de l’homologation':'Source de la fiche établissement'}</a>{s.status_source&&<p><a href={s.status_source}>Source du statut de gestion</a></p>}{s.website&&<p><a href={s.website}>Site de l’établissement</a></p>}<h2>Associations de parents d’élèves</h2>{s.associations.length?s.associations.map((a:Row)=><p key={a.id}>{a.name}</p>):<p>Aucune association référencée.</p>}<a href="/correction">Suggérer une correction ou un rattachement</a></div></Page>}</Load>;
+  const intro=summary?.schools
+    ? `${summary.schools} implantations dans ${summary.countries} pays ou territoires. Statut documenté pour ${summary.statuses} implantations. Données chargées le ${dateLabel(summary.imported_at)}.`
+    : 'Annuaire en cours de constitution à partir des sources officielles.';
+  return <Page title="Annuaire mondial" intro={intro}>
+    <Filters values={filter} change={set}/>
+    <Load state={data}>{(rows:Row[])=>{
+      const fields=[['country','country'],['city','city'],['school','id'],['status','status']];
+      const selected=rows.filter(row=>fields.every(([key,column])=>!filter[key]||row[column]===filter[key]));
+      if(!selected.length) return <div className="empty">Aucun établissement dans ce périmètre. <a href="/correction">Suggérer un établissement</a>.</div>;
+      const countries=new Map<string,Map<string,Row[]>>();
+      for(const school of selected) {
+        if(!countries.has(school.country)) countries.set(school.country,new Map());
+        const cities=countries.get(school.country)!;
+        if(!cities.has(school.city)) cities.set(school.city,[]);
+        cities.get(school.city)!.push(school);
+      }
+      return <div className="directory">{[...countries].map(([country,cities])=><section className="card directory-country" key={country}>
+        <h2>{country}</h2>
+        {[...cities].map(([city,schools])=><div className="directory-city" key={city}>
+          <h3>{city}</h3>
+          <ul>{schools.map(s=><li key={s.id}>
+            <a href={'/annuaire/'+s.id}>{s.name}{s.campus?' · '+s.campus:''}</a>
+            <span className="tag">{statuses[s.status]}</span>
+          </li>)}</ul>
+        </div>)}
+      </section>)}</div>;
+    }}</Load>
+  </Page>;
 }
 export function KpiCards({d}:{d:Row}){
   const m=d.metrics;

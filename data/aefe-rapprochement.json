@@ -1,0 +1,57 @@
+{
+  "matched": 635,
+  "updated": 439,
+  "added": [
+    "https://aefe.gouv.fr/fr/etablissements/ecole-primaire-francaise-de-mananjary",
+    "https://aefe.gouv.fr/fr/etablissements/les-petits-gaulois"
+  ],
+  "conflicts": [
+    {
+      "source_key": "jorf:3310002D",
+      "jorf_status": "convention",
+      "aefe": {
+        "country": "Burkina Faso",
+        "city": "Bobo-Dioulasso",
+        "name": "Lycée international français André-Malraux",
+        "status": "partner",
+        "source": "https://aefe.gouv.fr/fr/etablissements/lycee-international-francais-andre-malraux"
+      }
+    },
+    {
+      "source_key": "jorf:3310001C",
+      "jorf_status": "convention",
+      "aefe": {
+        "country": "Burkina Faso",
+        "city": "Ouagadougou",
+        "name": "Lycée français Saint-Exupéry",
+        "status": "partner",
+        "source": "https://aefe.gouv.fr/fr/etablissements/lycee-francais-saint-exupery"
+      }
+    }
+  ],
+  "unmatched_aefe": [
+    {
+      "country": "Côte d'Ivoire",
+      "city": "Abidjan",
+      "name": "CAREEFCI",
+      "status": "direct",
+      "source": "https://aefe.gouv.fr/fr/etablissements/careefci"
+    }
+  ],
+  "source": "https://aefe.gouv.fr/fr/etablissements",
+  "date": "2026-11-27",
+  "pages": 1,
+  "aefe_rows": 638,
+  "aefe_countries": 140,
+  "aefe_statuses": {
+    "convention": 149,
+    "partner": 421,
+    "direct": 68
+  },
+  "directory_statuses": {
+    "convention": 152,
+    "partner": 419,
+    "direct": 67,
+    "unknown": 2
+  }
+}

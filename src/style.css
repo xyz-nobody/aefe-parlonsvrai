@@ -957,3 +957,27 @@ code {
     grid-template-columns:1fr;
   }
 }
+
+.directory-country + .directory-country {
+  margin-top:1rem;
+}
+
+.directory-city + .directory-city {
+  border-top:1px solid var(--line);
+  padding-top:.9rem;
+  margin-top:.9rem;
+}
+
+.directory-city ul {
+  list-style:none;
+  padding:0;
+  margin:0;
+}
+
+.directory-city li {
+  display:flex;
+  align-items:baseline;
+  flex-wrap:wrap;
+  gap:.25rem .75rem;
+  margin:.35rem 0;
+}
