@@ -65,6 +65,13 @@ test('Routage et contrôle CSRF, même origine et JSON uniquement',async()=>{
   await expect(bulk('/api/logout','parent',{}, {Origin:'https://autre.example'}),403);
   await expect(bulk('/api/logout','parent',{}, {'Content-Type':'text/plain'}),403);
 });
+test('Références juridiques publiques par pays',async()=>{
+  const rows=await expect(bulk('/api/directory/legal-references'));
+  const morocco=rows.find(row=>row.country==='Maroc');
+  assert.equal(morocco.source_url,'https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000022512313');
+  assert.equal(morocco.parliament_url,'https://www.assemblee-nationale.fr/13/projets/pl0300.asp');
+  assert.equal(rows.find(row=>row.country==='Vietnam').parliament_url,null);
+});
 test('Consentements par catégorie, mandats, vérification préalable, retrait et suspension',async()=>{
   const b={key:uid(),school,category:'Autre',title:'Titre privé',original:'Récit original jamais diffusé',desired:'Demande privée',consent:{associations:[association],press:true,public:true}};
   record=(await expect(bulk('/api/submit','parent',b),201)).reference;

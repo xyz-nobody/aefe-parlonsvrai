@@ -175,6 +175,10 @@ async function api(req:Request,env:Env,path:string,urlObject:URL):Promise<Respon
     const summary=await one(db,`SELECT COUNT(*) schools,COUNT(DISTINCT country) countries,MAX(imported_at) imported_at,SUM(status<>'unknown') statuses FROM schools WHERE active=1`);
     return json({publisher:s.publisher??'',associationLabel:s.association_label??'Associations de parents d’élèves',turnstile:env.TURNSTILE_SITE_KEY??'',summary,natures:configuredNatures(s.outreach_natures),retention:int(s.retention_days,365,30,3650),local:env.APP_ENV==='local'});
   }
+  if(method==='GET'&&path==='/api/directory/legal-references') {
+    return json(await all(db,`SELECT id,country,title,scope,source_url,source_label,parliament_url,verified_on
+      FROM directory_legal_references ORDER BY country,verified_on DESC,title`));
+  }
   if(method==='GET'&&path==='/api/schools') {
     return json(await all(db,`SELECT id,name,country,city,campus,status,accreditation,levels,website,school_year,source,status_source,verified_at FROM schools WHERE active=1 ORDER BY country,city,name,campus`));
   }

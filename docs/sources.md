@@ -29,3 +29,18 @@ L’écran d’import administratif propose une prévisualisation jusqu’à 60 
 - Fonctionnement et intervention en exécution, tableau 19. Le poste « ressources propres » du tableau 19 affiche 648,52 M€, tandis que le rapport parlementaire présente 653,15 M€. Ces périmètres doivent être rapprochés avant comparaison. [Cour des comptes](https://www.ccomptes.fr/sites/default/files/2026-04/NEB-2026-Action-exterieure-Etat.pdf)
 - Recettes de la rubrique sur les retenues et l’impôt des non-résidents, p. 17, et exécution de la ligne 1401, p. 26. Ces séries restent séparées. [DGFiP](https://www.economie.gouv.fr/files/files/directions_services/dgfip/Rapport/2024/ra_2024_cahierstat.pdf?v=1757500226) · [Direction du Budget](https://www.budget.gouv.fr/documentation/file-download/34339)
 - Modalités de prélèvements sociaux selon la résidence, la situation et les revenus. [DGFiP](https://www.impots.gouv.fr/international-particulier/questions/je-suis-non-resident-suis-je-redevable-des-contributions)
+
+
+## Références juridiques par pays
+
+Le [CSV des références juridiques de l’annuaire](../data/annuaire-references-juridiques.csv) répertorie les textes officiels repérés. Le champ `scope` précise si le texte vise un établissement, une liste d’établissements ou un sujet limité comme le régime fiscal ou immobilier. La collecte initiale est partielle. Une ligne vide pour le dossier parlementaire indique qu’aucun lien correspondant n’a été vérifié, et un pays sans encadré peut encore faire l’objet de recherches.
+
+Pour compléter le CSV, cherchez d’abord le décret, l’arrêté ou la convention sur Légifrance. Cherchez ensuite le projet ou dossier correspondant à la même convention et à la même date sur le site de l’Assemblée nationale ou du Sénat. Conservez les liens officiels et notez la date de vérification. Évitez de généraliser aux autres établissements les dispositions relatives à un seul lycée.
+
+La migration `0009_directory_legal_references.sql` crée la table et `0010_seed_directory_legal_references.sql` importe la première version. Après une mise à jour du CSV, générez une **nouvelle** migration avec le prochain numéro disponible. Par exemple :
+
+```sh
+python3 scripts/import-directory-legal.py data/annuaire-references-juridiques.csv --sql migrations/0011_update_directory_legal_references.sql
+```
+
+Les références sont mises à jour par identifiant stable. Pour retirer une ancienne référence, ajoutez sa suppression à la nouvelle migration. Appliquez les migrations D1 selon le README avant de déployer l’interface qui les utilise.

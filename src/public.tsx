@@ -157,15 +157,34 @@ export function CaseDetail({id}:{id:string}){
     <h2>Positions des associations</h2>{r.positions.length?r.positions.map((p:Row)=><div className="listline" key={p.id}><strong>{p.name}</strong><span>{stance[p.stance]} {p.changed_at&&'· '+dateLabel(p.changed_at)}</span>{p.comment&&<p>{p.comment}</p>}</div>):<p>Aucune association référencée pour cet établissement.</p>}
     <h2>Chronologie</h2>{r.actions.length?r.actions.map((a:Row,i:number)=><article className="listline" key={i}><strong>{a.type} · {a.organization}</strong><span>{dateLabel(a.date)} · {a.state} {a.deadline&&'· échéance '+dateLabel(a.deadline)}</span><p>{a.body}</p>{a.source&&<a href={a.source}>Source</a>}</article>):<p>Aucune action publiée.</p>}</Page>}</Load>;
 }
+function CountryLegalReferences({country,state}:{country:string;state:{data?:Row[];error?:string}}) {
+  const references=state.data?.filter(reference=>reference.country===country)??[];
+  if(!references.length) return null;
+  return <div className="directory-legal">
+    <h3>Textes et dossiers parlementaires</h3>
+    {references.map(reference=><article key={reference.id}>
+      <h4>{reference.title}</h4>
+      <p>{reference.scope}</p>
+      <div className="buttons">
+        <a href={reference.source_url}>{reference.source_label}</a>
+        {reference.parliament_url&&<a href={reference.parliament_url}>Dossier parlementaire</a>}
+      </div>
+    </article>)}
+  </div>;
+}
+
 export function Directory({id}:{id?:string}){
   const [filter,set]=useState<Row>({});
   const data=useData<Row[]>(id?'/schools/'+id:'/schools');
+  const legal=useData<Row[]>('/directory/legal-references');
   const summary=useConfig().summary;
   if(id) return <Load state={data}>{(s:Row)=><Page title={s.name} intro={[s.country,s.city,s.campus].filter(Boolean).join(' · ')}><div className="card"><p><strong>{statuses[s.status]}</strong></p><p>Homologation · {s.accreditation||'À vérifier'}</p><p>Niveaux et classes · {s.levels||'À vérifier'}</p>{s.accreditation_note&&<p>Remarque officielle · {s.accreditation_note}</p>}<p>Année scolaire · {s.school_year||'À vérifier'} · UAI {s.uai||'à vérifier'}</p><p>Dernière vérification · {dateLabel(s.verified_at)}</p><a href={s.source}>{s.accreditation?'Source de l’homologation':'Source de la fiche établissement'}</a>{s.status_source&&<p><a href={s.status_source}>Source du statut de gestion</a></p>}{s.website&&<p><a href={s.website}>Site de l’établissement</a></p>}<h2>Associations de parents d’élèves</h2>{s.associations.length?s.associations.map((a:Row)=><p key={a.id}>{a.name}</p>):<p>Aucune association référencée.</p>}<a href="/correction">Suggérer une correction ou un rattachement</a></div></Page>}</Load>;
   const intro=summary?.schools
     ? `${summary.schools} implantations dans ${summary.countries} pays ou territoires. Statut documenté pour ${summary.statuses} implantations. Données chargées le ${dateLabel(summary.imported_at)}.`
     : 'Annuaire en cours de constitution à partir des sources officielles.';
   return <Page title="Annuaire mondial" intro={intro}>
+    <p className="muted">Les décrets, autres textes officiels et dossiers parlementaires sont indiqués par pays lorsqu’une référence pertinente a été trouvée et vérifiée.</p>
+    {legal.error&&<p className="muted" role="status">Les références juridiques sont momentanément indisponibles.</p>}
     <Filters values={filter} change={set}/>
     <Load state={data}>{(rows:Row[])=>{
       const fields=[['country','country'],['city','city'],['school','id'],['status','status']];
@@ -180,6 +199,7 @@ export function Directory({id}:{id?:string}){
       }
       return <div className="directory">{[...countries].map(([country,cities])=><section className="card directory-country" key={country}>
         <h2>{country}</h2>
+        <CountryLegalReferences country={country} state={legal}/>
         {[...cities].map(([city,schools])=><div className="directory-city" key={city}>
           <h3>{city}</h3>
           <ul>{schools.map(s=><li key={s.id}>

@@ -47,6 +47,7 @@ Exécutez les commandes depuis la racine du dépôt. Les scripts de rapprochemen
 | [`match-statuses.py`](scripts/match-statuses.py) | CSV d’homologation et CSV des annexes sur les statuts de gestion | CSV rapproché et rapport JSON facultatif via `--report` |
 | [`import-aefe-directory.py`](scripts/import-aefe-directory.py) | Annuaire AEFE en ligne, HTML local via `--html` ou instantané CSV via `--aefe-csv`, CSV JORF et correspondances vérifiées via `--reviewed` | Instantané AEFE, annuaire fusionné et rapport JSON des écarts |
 | [`extract-eduscol.py`](scripts/extract-eduscol.py) | PDF Éduscol des spécialités de la voie générale, téléchargé par le script ou fourni via `--pdf` | CSV complémentaire des établissements et UAI de cette liste |
+| [`import-directory-legal.py`](scripts/import-directory-legal.py) | CSV des références juridiques vérifiées et CSV de l’annuaire | SQL de mise à jour des références D1 |
 | [`import-directory.py`](scripts/import-directory.py) | CSV final de l’annuaire | Rapport de validation et, avec `--sql`, fichier SQL à exécuter avec Wrangler |
 
 ### Préparer l’import D1
@@ -73,6 +74,10 @@ python3 scripts/import-directory.py /tmp/aefe-annuaire.csv
 ```
 
 Ajoutez `--aefe-csv data/aefe-annuaire-2026-2027.csv` à la commande de rapprochement pour rejouer le traitement sur l’instantané publié. Pour extraire le jeu complémentaire Éduscol, exécutez `python3 scripts/extract-eduscol.py /tmp/aefe-eduscol.csv`. Les sources officielles et les écarts connus sont décrits dans le [rapport de couverture](docs/sources.md).
+
+### Références juridiques par pays
+
+L’annuaire affiche les textes officiels et les dossiers parlementaires vérifiés avant la liste des villes du pays concerné. Le [CSV des références juridiques](data/annuaire-references-juridiques.csv) conserve le pays, le titre, la portée, les liens et la date de vérification. D1 est alimentée par les migrations. Consultez la [méthode de recherche et de mise à jour](docs/sources.md#références-juridiques-par-pays).
 
 ## Production sur Cloudflare
 
