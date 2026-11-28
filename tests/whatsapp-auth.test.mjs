@@ -95,7 +95,7 @@ test('Le retour hébergé refuse un jeton signé avec un nonce différent',async
 });
 
 test('Le dépôt exige WhatsApp sans captcha en production et la session donne accès au suivi',async()=>{
-  const body={key:randomUUID(),school,category:'Autre',title:'Doléance',original:'Un fait',desired:'Un changement',applicant:{first:'Camille',last:'Nom du déclarant'},relationship:'Parent d’élève',student:{first:'Prénom privé',last:'Nom privé',className:'Autre'},consent:{public:true}};
+  const body={key:randomUUID(),school,category:'Autre',title:'Doléance',original:'Un fait',desired:'Un changement',applicant:{first:'Camille',last:'Nom du déclarant'},relationship:'Parent d’élève',student:{first:'Prénom privé',last:'Nom privé',className:'Autre'},consent:{public:true,allAssociations:true,associationReview:true,shareOriginal:true}};
   assert.equal((await request('/submit',body)).status,401);
   const attempt=await start();
   assert.equal(attempt.status,200,JSON.stringify(attempt.json));
@@ -127,6 +127,8 @@ test('Le dépôt exige WhatsApp sans captcha en production et la session donne a
   const state=(await request('/parent/dashboard',undefined,session)).json;
   assert.equal(state.cases.length,1);
   assert.equal(state.cases[0].publication,'proposed');
+  assert.equal(state.cases[0].verification,'pending');
+  assert.ok(state.cases[0].consents.some(c=>c.audience==='ape_review'));
   assert.deepEqual(state.cases[0].student,body.student);
   assert.equal(state.cases[0].student_details,undefined);
   assert.doesNotMatch((await one('SELECT student_details FROM requests WHERE id=?',state.cases[0].id)).student_details,/Prénom privé|Nom privé|Autre/);
@@ -210,6 +212,24 @@ test('Le clic puis la confirmation WhatsApp enregistrent un seul soutien sans v�
   assert.deepEqual(item.supporters,[]);
   assert.equal((await request('/parent/withdraw-support',{request:record},browserSession)).status,200);
   assert.equal((await request('/cases/'+record)).json.supports,0);
+});
+
+test('Une doléance en attente reste accessible dans le suivi avec une colonne ou un détail privé indisponible',async()=>{
+  const pending=await one("SELECT id,student_details FROM requests WHERE verification='pending' AND title='Doléance'");
+  await run('ALTER TABLE versions DROP COLUMN public_first_name');
+  await run("UPDATE requests SET student_details='invalid-ciphertext' WHERE id=?",pending.id);
+  try {
+    const response=await request('/parent/dashboard',undefined,session);
+    assert.equal(response.status,200,JSON.stringify(response.json));
+    const item=response.json.cases.find(r=>r.id===pending.id);
+    assert.equal(item.title,'Doléance');
+    assert.equal(item.verification,'pending');
+    assert.equal(item.private_details_unavailable,true);
+    assert.equal(item.student_details,undefined);
+  } finally {
+    await run('ALTER TABLE versions ADD COLUMN public_first_name TEXT');
+    await run('UPDATE requests SET student_details=? WHERE id=?',pending.student_details,pending.id);
+  }
 });
 
 test('Une migration de connexion absente renvoie une référence de schéma',async()=>{

@@ -566,31 +566,54 @@ async function complaintFirstName(env:Env,parent:string) {
 async function parentRoutes(env:Env,req:Request,path:string,input:Input,parent:string) {
   const db=env.DB, method=req.method;
   if(method==='GET'&&path==='/api/parent/dashboard') {
-    const [cases,outreach,supports]=await Promise.all([
+    const [cases,outreach,supports,actions,complements,events,consents,versions,pendingSupports]=await Promise.all([
       all(db,`SELECT r.*,e.name school FROM requests r JOIN schools e ON e.id=r.school_id WHERE r.parent_id=? ORDER BY r.created_at DESC`,parent),
       all(db,`SELECT r.*,e.name school FROM outreach r JOIN schools e ON e.id=r.school_id WHERE r.parent_id=? ORDER BY r.sent DESC`,parent),
-      all(db,`SELECT s.request_id,s.active,COALESCE(v.title,'Doléance retirée') title FROM supports s JOIN requests r ON r.id=s.request_id LEFT JOIN versions v ON ${publicWhere('case')} AND ${publicVersion('case')} WHERE s.parent_id=?`,parent)
+      all(db,`SELECT s.request_id,s.active,COALESCE(v.title,'Doléance retirée') title FROM supports s JOIN requests r ON r.id=s.request_id LEFT JOIN versions v ON ${publicWhere('case')} AND ${publicVersion('case')} WHERE s.parent_id=?`,parent),
+      all(db,`SELECT a.request_id,a.type,a.organization,a.date,a.deadline,a.state,a.source,a.body
+        FROM actions a JOIN requests r ON r.id=a.request_id WHERE r.parent_id=? AND a.validated_at IS NOT NULL ORDER BY a.date DESC,a.rowid DESC`,parent),
+      all(db,`SELECT c.request_id,c.body,c.created_at FROM complements c JOIN requests r ON r.id=c.request_id
+        WHERE r.parent_id=? ORDER BY c.rowid`,parent),
+      all(db,`SELECT x.*,(SELECT rating FROM ratings t WHERE t.event_id=x.id ORDER BY rowid DESC LIMIT 1) rating
+        FROM events x JOIN outreach r ON r.id=x.outreach_id WHERE r.parent_id=? ORDER BY x.date DESC,x.rowid DESC`,parent),
+      all(db,`SELECT c.kind,c.record_id,c.audience FROM consents c WHERE c.granted=1 AND
+        ((c.kind='case' AND c.record_id IN (SELECT id FROM requests WHERE parent_id=?))
+        OR (c.kind='outreach' AND c.record_id IN (SELECT id FROM outreach WHERE parent_id=?)))`,parent,parent),
+      all(db,`SELECT v.* FROM versions v WHERE v.audience='public' AND v.withdrawn_at IS NULL AND
+        ((v.kind='case' AND v.record_id IN (SELECT id FROM requests WHERE parent_id=?))
+        OR (v.kind='outreach' AND v.record_id IN (SELECT id FROM outreach WHERE parent_id=?))) ORDER BY v.rowid DESC`,parent,parent),
+      all(db,`SELECT s.request_id,v.title FROM support_queue s
+        JOIN requests r ON r.id=s.request_id JOIN versions v ON ${publicVersion('case')}
+        WHERE s.parent_id=? AND s.state IN ('pending','incomplete') AND ${publicWhere('case')} GROUP BY s.request_id,v.title`,parent)
     ]);
-    const actions=await all(db,`SELECT a.request_id,a.type,a.organization,a.date,a.deadline,a.state,a.source,a.body
-      FROM actions a JOIN requests r ON r.id=a.request_id WHERE r.parent_id=? AND a.validated_at IS NOT NULL ORDER BY a.date DESC,a.rowid DESC`,parent);
     for(const item of cases) {
       item.actions=actions.filter(action=>action.request_id===item.id);
-      await privateStudentDetails(env,item);
-      item.complements=await all(db,'SELECT body,created_at FROM complements WHERE request_id=? ORDER BY rowid',item.id);
+      item.complements=complements.filter(entry=>entry.request_id===item.id).map(({body,created_at})=>({body,created_at}));
+      try {
+        await privateStudentDetails(env,item);
+      } catch {
+        delete item.student_details;
+        item.private_details_unavailable=true;
+      }
     }
     for(const item of outreach) {
-      item.parties=await unseal(env.CONTACT_KEY,item.parties);
-      item.events=await all(db,`SELECT x.*,(SELECT rating FROM ratings t WHERE t.event_id=x.id ORDER BY rowid DESC LIMIT 1) rating
-        FROM events x WHERE x.outreach_id=? ORDER BY x.date DESC,x.rowid DESC`,item.id);
+      item.events=events.filter(event=>event.outreach_id===item.id);
+      try {
+        item.parties=await unseal(env.CONTACT_KEY,item.parties);
+      } catch {
+        item.parties={};
+        item.private_details_unavailable=true;
+      }
     }
     for(const [kind,rows] of [['case',cases],['outreach',outreach]] as const) for(const r of rows) {
-      r.consents=await all(db,'SELECT audience FROM consents WHERE kind=? AND record_id=? AND granted=1',kind,r.id);
-      r.versions=await all(db,"SELECT id,title,body,details,snapshot,approved_at,validated_at,public_first_name FROM versions WHERE kind=? AND record_id=? AND audience='public' AND withdrawn_at IS NULL ORDER BY rowid DESC",kind,r.id);
+      r.consents=consents.filter(c=>c.kind===kind&&c.record_id===r.id).map(({audience})=>({audience}));
+      r.versions=versions.filter(v=>v.kind===kind&&v.record_id===r.id)
+        .map(({id,title,body,details,snapshot,approved_at,validated_at,public_first_name})=>
+          ({id,title,body,details,snapshot,approved_at,validated_at,public_first_name:public_first_name??null}));
     }
-    const pendingSupports=await all(db,`SELECT s.request_id,v.title FROM support_queue s
-      JOIN requests r ON r.id=s.request_id JOIN versions v ON ${publicVersion('case')}
-      WHERE s.parent_id=? AND s.state IN ('pending','incomplete') AND ${publicWhere('case')} GROUP BY s.request_id,v.title`,parent);
-    return json({cases,outreach,supports,pendingSupports,publicFirstName:cases.length?await complaintFirstName(env,parent):null});
+    const publicFirstName=cases.some(r=>r.consents.some((c:Row)=>c.audience==='public'))?
+      await complaintFirstName(env,parent).catch(()=>null):null;
+    return json({cases,outreach,supports,pendingSupports,publicFirstName});
   }
   if(method==='POST'&&path==='/api/parent/outreach') {
     const b=await input(z.object({school:uuid,request:uuid.optional(),nature:clean(60),channel:z.enum(channel),subject:clean(180),summary:text,sent:date,

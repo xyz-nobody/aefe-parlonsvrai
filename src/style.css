@@ -513,6 +513,11 @@ cite {
   margin-bottom:0;
 }
 
+.complaint-pending {
+  margin:.25rem .5rem;
+  white-space:normal;
+}
+
 .complaint-sharing-note {
   color:var(--navy);
   font-size:1.15rem;

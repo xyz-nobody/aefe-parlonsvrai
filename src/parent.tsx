@@ -44,7 +44,7 @@ function DepositForm({parent}:{parent:boolean}) {
     await m.send('/submit',body,r=>done(r.reference));
     retry(n=>n+1);
   }
-  if(result)return <Page title="Doléance reçue"><div className="card"><p>Votre référence est <strong>{result}</strong>.</p><p>{parent?'Retrouvez vos informations depuis le suivi personnel.':'L’équipe vous contactera en privé sur WhatsApp pour confirmer votre dépôt et vérifier votre lien avec l’établissement.'}</p>{!parent&&<WhatsApp button/>}<p><a href={parent?'/suivi':'/'}> {parent?'Mon suivi':'Retour à l’accueil'}</a></p></div></Page>;
+  if(result)return <Page title="Doléance reçue"><div className="card"><p>Votre référence est <strong>{result}</strong>.</p><p>{parent?'Retrouvez vos informations depuis le suivi personnel.':'L’équipe vous contactera en privé sur WhatsApp pour confirmer votre dépôt et vérifier votre lien avec l’établissement.'}</p>{!parent&&<WhatsApp button/>}<p><a href={parent?'/suivi#doleance-'+result:'/'}>{parent?'Suivre ma doléance':'Retour à l’accueil'}</a></p></div></Page>;
   return <Page title="Déposer une doléance" intro="Sans inscription, sans email et sans mot de passe. Vous décidez qui peut consulter votre doléance.">
     <form className="card form" onSubmit={submit}>
     <p className="eyebrow">ÉTAPE {step+1} SUR 4</p>
@@ -105,7 +105,14 @@ function Record({r,kind,refresh,publicFirstName}:{r:Row;kind:string;refresh:()=>
   const latest=r.events?.find((e:Row)=>e.type==='substantive');
   const [eventToEdit,setEventToEdit]=useState('');
   const oldEvent=r.events?.find((e:Row)=>e.id===eventToEdit);
-  return <details className="record"><summary>{r.title??r.subject} · {r.school}</summary><p>{verification[r.verification]} · {publication[r.publication]} {r.followup&&'· '+follow[r.followup]} · actualisé le {dateLabel(r.updated_at)}</p><p className="preline">{r.original??r.summary}</p>{r.desired&&<p className="preline">{r.desired}</p>}<p className="muted">Référence {r.id}</p>
+  const pendingCase=kind==='case'&&r.verification==='pending';
+  const apeReview=selected.has('ape_review')&&selected.has('share_original')&&(selected.has('associations_all')||[...selected].some(a=>typeof a==='string'&&a.startsWith('association:')));
+  const pendingLabel=apeReview?'En attente de validation par une APE':'En attente de vérification par l’équipe';
+  const anchor=kind==='case'?'doleance-'+r.id:undefined;
+  return <details className="record" id={anchor} open={anchor&&location.hash==='#'+anchor?true:undefined}>
+    <summary>{r.title??r.subject} · {r.school}{pendingCase&&<span className="tag complaint-pending">{pendingLabel}</span>}</summary>
+    {r.private_details_unavailable&&<p role="status">Certaines informations privées de ce dossier sont temporairement indisponibles.</p>}
+    <p>{!pendingCase&&<>{verification[r.verification]} · </>} {publication[r.publication]} {r.followup&&'· '+follow[r.followup]} · actualisé le {dateLabel(r.updated_at)}</p><p className="preline">{r.original??r.summary}</p>{r.desired&&<p className="preline">{r.desired}</p>}<p className="muted">Référence {r.id}</p>
     {kind==='case'&&<><h3>Avancées de la doléance</h3>{r.actions?.length?r.actions.map((action:Row,i:number)=><div className="listline" key={i}><strong>{action.type} · {action.organization}</strong><span>{dateLabel(action.date)} · {action.state}</span><p className="preline">{action.body}</p>{action.source&&<a href={action.source}>Source</a>}</div>):<p>Aucune réponse ou action enregistrée pour le moment.</p>}</>}
     {kind==='case'&&<>{r.relationship&&<p>Lien avec l’établissement · {r.relationship}</p>}{r.student&&<p>Informations privées sur l’enfant · {[r.student.first,r.student.last].filter(Boolean).join(' ')} {r.student.className&&' · '+r.student.className}</p>}<h3>Compléments</h3>{r.complements.map((c:Row,i:number)=><p className="preline" key={i}>{dateLabel(c.created_at)} · {c.body}</p>)}<form className="form" onSubmit={e=>send('complement',formData(e))}><Field label="Ajouter un complément privé"><textarea name="body" required/></Field><button className="secondary">Enregistrer le complément</button></form></>}
     {kind==='outreach'&&<><h3>Journal de la démarche</h3><p>Envoi le {dateLabel(r.sent)} · {nature[r.nature]??cfg.natures?.[r.nature]??r.nature} · {channels[r.channel]}</p><details><summary>Coordonnées privées de l’échange</summary>{Object.entries(r.parties).map(([key,value])=><p key={key}>{key.toUpperCase()} · {([value].flat() as Row[]).map((p:Row)=>[p.name,p.email].filter(Boolean).join(' · ')).join(', ')}</p>)}</details>
