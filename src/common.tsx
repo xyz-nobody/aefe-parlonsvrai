@@ -124,7 +124,7 @@ export function SchoolPicker({value,change}:{value:string;change:(id:string)=>vo
 export const emptyConsent=()=>({associations:[] as string[],allAssociations:false,sharePhone:false,shareIdentity:false,associationReview:false,shareOriginal:false,press:false,elected:false,official:false,public:false,stats:false});
 export type Consent=ReturnType<typeof emptyConsent>;
 export const hasPrivateRecipients=(value:Consent)=>value.allAssociations||value.press||value.elected||value.official||value.associations.length>0;
-export function ConsentFields({school,value,change,stats=false,deposit=false}:{school:string;value:Consent;change:(c:Consent)=>void;stats?:boolean;deposit?:boolean}) {
+export function ConsentFields({school,value,change,stats=false,deposit=false,showPublic=true}:{school:string;value:Consent;change:(c:Consent)=>void;stats?:boolean;deposit?:boolean;showPublic?:boolean}) {
   const label=useConfig().associationLabel??'Associations de parents d’élèves';
   const showSchoolAssociations=stats||value.associations.length>0;
   const data=useData(showSchoolAssociations&&school?'/schools/'+school:'/config');
@@ -149,7 +149,7 @@ export function ConsentFields({school,value,change,stats=false,deposit=false}:{s
       <label className="check"><input type="checkbox" checked={value.associationReview} onChange={e=>change({...value,associationReview:e.target.checked})}/>Autoriser les APE habilitées pour cet établissement ou ce pays à participer à la vérification avant validation du dossier</label>
       <p className="muted">La participation des APE nécessite aussi votre accord pour la lecture du texte original.</p>
     </>}
-    <label className="check"><input type="checkbox" checked={value.public} onChange={e=>change({...value,public:e.target.checked})}/>Proposer une version publique à approuver avant publication</label>
+    {showPublic&&<label className="check"><input type="checkbox" checked={value.public} onChange={e=>change({...value,public:e.target.checked})}/>{deposit?'Autoriser l’équipe à publier le texte envoyé, avec mon prénom, après validation':'Proposer une version publique à approuver avant publication'}</label>}
     {stats&&<label className="check"><input type="checkbox" checked={value.stats} onChange={e=>change({...value,stats:e.target.checked})}/>Contribuer aux statistiques publiques agrégées après contrôle</label>}
   </fieldset>;
 }

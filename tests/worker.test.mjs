@@ -73,7 +73,7 @@ test('Références juridiques publiques par pays',async()=>{
   assert.equal(rows.find(row=>row.country==='Vietnam').parliament_url,null);
 });
 test('Consentements par catégorie, mandats, vérification préalable, retrait et suspension',async()=>{
-  const b={key:uid(),school,category:'Autre',title:'Titre privé',original:'Récit original jamais diffusé',desired:'Demande privée',applicant:{first:'Prénom privé déclaré',last:'Nom privé déclaré'},relationship:'Parent d’élève',student:{first:'Enfant confidentiel',className:'CP'},consent:{shareOriginal:true,associations:[association],press:true,public:true}};
+  const b={key:uid(),school,category:'Autre',title:'Titre du déposant',original:'Récit du déposant',desired:'Demande du déposant',confirmPublicSubmission:true,applicant:{first:'Prénom privé déclaré',last:'Nom privé déclaré'},relationship:'Parent d’élève',student:{first:'Enfant confidentiel',className:'CP'},consent:{shareOriginal:true,associations:[association],press:true,public:true}};
   record=(await expect(bulk('/api/submit','parent',b),201)).reference;
   await expect(bulk('/api/submit','parent',b));
   await expect(bulk('/api/admin/version','admin',{kind:'case',id:record,audience:'shared',title:'Titre partagé',body:'Texte réécrit'}),422);
@@ -147,15 +147,17 @@ test('Consentements par catégorie, mandats, vérification préalable, retrait e
   await expect(bulk('/api/workspace','press'),403);
 });
 test('Publication par version et positions sous mandat, soutiens concurrents et retrait',async()=>{
-  const v=await expect(bulk('/api/admin/version','admin',{kind:'case',id:record,audience:'public',title:'Titre public',body:'Texte public'}));
+  const draftVersion=await expect(bulk('/api/admin/version','admin',{kind:'case',id:record,audience:'public',title:'Titre réécrit',body:'Texte réécrit'}));
+  await expect(bulk('/api/admin/publish','admin',{id:draftVersion.reference}),409);
+  await expect(bulk('/api/parent/case/'+record+'/approve','parent',{version:draftVersion.reference}),403);
+  await expect(bulk('/api/parent/case/'+record+'/propose','parent',{title:'Nouveau titre',body:'Autre texte'}),403);
+  await expect(bulk('/api/workspace/publish','association',{version:draftVersion.reference,association}),404);
+  await run('UPDATE versions SET withdrawn_at=CURRENT_TIMESTAMP WHERE id=?',draftVersion.reference);
+  const v={reference:(await first("SELECT id FROM versions WHERE record_id=? AND audience='public' AND approved_at IS NOT NULL",record)).id};
   publicVersion=v.reference;
-  await expect(bulk('/api/admin/publish','admin',{id:v.reference}),409);
-  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{public:true,allAssociations:true,press:true}));
-  await expect(bulk('/api/workspace/publish','association',{version:v.reference,association}),404);
-  const publicFirstName=(await expect(bulk('/api/parent/dashboard','parent'))).publicFirstName;
-  assert.equal(publicFirstName,'Prénom privé déclaré');
-  await expect(bulk('/api/parent/case/'+record+'/approve','parent',{version:v.reference,publicFirstName:'Nom privé déclaré'}),409);
-  await expect(bulk('/api/parent/case/'+record+'/approve','parent',{version:v.reference,publicFirstName}));
+  const publicFirstName='Prénom privé déclaré';
+  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{allAssociations:true,press:true,public:false}));
+  assert.equal((await first("SELECT granted FROM consents WHERE kind='case' AND record_id=? AND audience='public'",record)).granted,1);
   await run('UPDATE mandates SET school_id=? WHERE account_id=?',other,otherRep);
   assert.equal((await expect(bulk('/api/workspace','other'))).publicationCandidates.length,0);
   await expect(bulk('/api/workspace/publish','other',{version:v.reference,association:notChosen}),404);
@@ -168,7 +170,8 @@ test('Publication par version et positions sous mandat, soutiens concurrents et 
   const revised=await expect(bulk('/api/admin/version','admin',{kind:'case',id:record,audience:'public',title:'Nouvelle version',body:'Nouveau sens'}));
   await expect(bulk('/api/admin/publish','admin',{id:revised.reference}),409);
   const item=await expect(bulk('/api/cases/'+record));
-  assert.equal(item.title,'Titre public');
+  assert.equal(item.title,'Titre du déposant');
+  assert.equal(item.body,'Récit du déposant');
   assert.equal(item.public_first_name,publicFirstName);
   assert.equal((await expect(bulk('/api/cases'))).items[0].public_first_name,publicFirstName);
   assert.equal(item.publication_association_name,'Association choisie');
@@ -178,6 +181,7 @@ test('Publication par version et positions sous mandat, soutiens concurrents et 
   await expect(bulk('/api/admin/case/'+record,'association'),403);
   const parentCase=(await expect(bulk('/api/parent/dashboard','parent'))).cases.find(r=>r.id===record);
   assert.equal(parentCase.actions[0].type,'Réponse reçue');
+  assert.equal(parentCase.versions,undefined);
   assert.equal((await expect(bulk('/api/cases/'+record))).actions[0].type,'Réponse reçue');
   const reply={request:record,association,organization:'Direction',date:'2026-01-02',body:'Le service a répondu.'};
   await expect(bulk('/api/workspace/response','elected',reply),403);
@@ -248,14 +252,13 @@ test('Un examen APE nécessite l’accord, le périmètre et une version expurg�
 });
 
 test('L’effacement d’une seule doléance retire la publication et conserve les démarches liées',async()=>{
-  const body={key:uid(),school,category:'Autre',title:'Doléance à effacer',original:'Faits signalés',desired:'Une réponse',
+  const body={key:uid(),school,category:'Autre',title:'Doléance à effacer',original:'Faits signalés',desired:'Une réponse',confirmPublicSubmission:true,
     applicant:{first:'Prénom privé déclaré',last:'Nom privé déclaré'},relationship:'Parent d’élève',consent:{public:true,shareOriginal:true,allAssociations:true}};
   const target=(await expect(bulk('/api/submit','parent',body),201)).reference;
   const endpoint='/api/parent/case/'+target+'/delete';
   await expect(bulk(endpoint,'parent',{confirmation:'non'}),422);
   await expect(bulk('/api/admin/delete-case','association',{id:target,confirmation:'EFFACER'}),403);
   await expect(verify(target));
-  await expect(bulk('/api/parent/case/'+target+'/propose','parent',{title:'Doléance à effacer',body:'Faits signalés'}));
   const version=await first("SELECT id FROM versions WHERE record_id=? AND audience='public'",target);
   await expect(bulk('/api/admin/publish','admin',{id:version.id}));
   const outreach=uid();

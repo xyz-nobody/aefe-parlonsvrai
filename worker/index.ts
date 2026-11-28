@@ -61,7 +61,7 @@ const selection = z.object({associations:z.array(uuid).max(20).default([]),allAs
 async function verifySchool(db:D1Database,school:string) {
   lookup(await one(db,'SELECT id FROM schools WHERE id=? AND active=1',school));
 }
-async function consentWrites(db:D1Database,kind:string,record:string,parent:string,school:string,s:z.output<typeof selection>) {
+async function consentWrites(db:D1Database,kind:string,record:string,parent:string,school:string,s:z.output<typeof selection>,updatePublic=true) {
   const linked = await all(db,'SELECT a.association_id id FROM association_schools a JOIN parent_associations p ON p.id=a.association_id WHERE a.school_id=? AND a.active=1 AND p.active=1',school);
   const previous = await all(db,'SELECT audience FROM consents WHERE kind=? AND record_id=? AND granted=1',kind,record);
   const active = new Set(linked.map(x=>x.id));
@@ -70,7 +70,7 @@ async function consentWrites(db:D1Database,kind:string,record:string,parent:stri
   const selected = new Set([...s.associations.filter(x=>active.has(x)).map(x=>'association:'+x),...(kind==='case'&&s.allAssociations?['associations_all']:[]),...(kind==='case'&&s.sharePhone?['contact_phone']:[]),...(kind==='case'&&s.shareIdentity?['contact_identity']:[]),...(kind==='case'&&s.associationReview?['ape_review']:[]),...(original?['share_original']:[]),...categories.filter(c=>s[c]),...(s.public?['public']:[]),...(kind==='outreach'&&s.stats?['stats']:[])]);
   const keys = new Set([...selected].filter(x=>x.startsWith('association:')));
   for(const key of [...categories,'public',...(kind==='case'?['associations_all','contact_phone','contact_identity','ape_review','share_original']:[]),...(kind==='outreach'?['stats']:[]),...previous.map(x=>x.audience)]) keys.add(key);
-  const writes=[...keys].flatMap(key=>{
+  const writes=[...keys].filter(key=>updatePublic||key!=='public').flatMap(key=>{
     const allowed=+selected.has(key);
     return [
       put(db,`INSERT INTO consent_history(kind,record_id,audience,granted,parent_id)
@@ -488,7 +488,7 @@ async function submit(req:Request,env:Env,path:string,input:Input,actor:Actor) {
   must(!actor||actor.role==='parent');
   must(!requiresWhatsApp(env)||actor?.whatsapp,'Connectez-vous avec WhatsApp avant d’envoyer votre demande.',401);
   const db=env.DB;
-  const b=await input(z.object({key:uuid,contact:contactSchema.optional(),proof:optional(3000),school:uuid.optional(),category:z.enum(caseCategories).optional(),title:clean(180).optional(),original:text.optional(),desired:text.optional(),consent:selection.optional(),request:uuid.optional(),abbreviated:z.boolean().default(false),relationship:z.enum(schoolRelationships).optional(),student:studentSchema.optional(),applicant:applicantSchema.optional()}));
+  const b=await input(z.object({key:uuid,contact:contactSchema.optional(),proof:optional(3000),school:uuid.optional(),category:z.enum(caseCategories).optional(),title:clean(180).optional(),original:text.optional(),desired:text.optional(),consent:selection.optional(),request:uuid.optional(),abbreviated:z.boolean().default(false),relationship:z.enum(schoolRelationships).optional(),student:studentSchema.optional(),applicant:applicantSchema.optional(),confirmPublicSubmission:z.boolean().default(false)}));
   const relationship=b.relationship??b.contact?.relationship;
   const student=b.student&&Object.values(b.student).some(Boolean)?b.student:null;
   must(!student||(path==='/api/submit'&&relationship===parentRelationship),'Les informations sur l’enfant sont réservées aux doléances déposées par un parent d’élève.',422);
@@ -540,6 +540,11 @@ async function submit(req:Request,env:Env,path:string,input:Input,actor:Actor) {
     writes.push(put(db,`INSERT INTO requests(id,parent_id,school_id,category,title,original,desired,relationship,contact_confirmed,parent_verified,publication,student_details) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
       reference,parent,b.school,b.category,b.title,b.original,b.desired,relationship,+!!actor,+!!actor?.verified,b.consent.public?'proposed':'private',student?await seal(env.CONTACT_KEY,student):null));
     writes.push(...await consentWrites(db,'case',reference,parent,b.school,b.consent));
+    if(b.consent.public&&b.confirmPublicSubmission) {
+      const first=publicGivenName(b.applicant?.first??b.contact?.first??'');
+      writes.push(put(db,`INSERT INTO versions(id,kind,record_id,audience,title,body,details,author,approved_at,public_first_name)
+        VALUES(?,'case',?,'public',?,?,?,?,CURRENT_TIMESTAMP,?)`,id(),reference,b.title,b.original,b.desired,parent,first));
+    }
   }
   const queued=path==='/api/support'&&!actor?.verified;
   if(!queued) writes.push(put(db,'INSERT INTO idempotency(id,reference) VALUES(?,?)',key,reference));
@@ -557,10 +562,8 @@ async function privateStudentDetails(env:Env,row:Row) {
   delete row.student_details;
 }
 const party=z.object({name:clean(180),email:z.union([z.email().max(254),z.literal('')]).optional().default('')});
-async function complaintFirstName(env:Env,parent:string) {
-  const profile=await one(env.DB,'SELECT contact FROM parents WHERE id=? AND active=1',parent);
-  const contact=profile?.contact?await unseal(env.CONTACT_KEY,profile.contact):null;
-  const first=typeof contact?.first==='string'?contact.first.trim():'';
+function publicGivenName(value:string) {
+  const first=value.trim();
   return first.length<=80&&/^[\p{L}\p{M}]+(?:[ ’'‐‑-][\p{L}\p{M}]+)*$/u.test(first)?first:null;
 }
 async function parentRoutes(env:Env,req:Request,path:string,input:Input,parent:string) {
@@ -579,9 +582,9 @@ async function parentRoutes(env:Env,req:Request,path:string,input:Input,parent:s
       all(db,`SELECT c.kind,c.record_id,c.audience FROM consents c WHERE c.granted=1 AND
         ((c.kind='case' AND c.record_id IN (SELECT id FROM requests WHERE parent_id=?))
         OR (c.kind='outreach' AND c.record_id IN (SELECT id FROM outreach WHERE parent_id=?)))`,parent,parent),
-      all(db,`SELECT v.* FROM versions v WHERE v.audience='public' AND v.withdrawn_at IS NULL AND
-        ((v.kind='case' AND v.record_id IN (SELECT id FROM requests WHERE parent_id=?))
-        OR (v.kind='outreach' AND v.record_id IN (SELECT id FROM outreach WHERE parent_id=?))) ORDER BY v.rowid DESC`,parent,parent),
+      all(db,`SELECT v.id,v.record_id,v.title,v.body,v.details,v.snapshot,v.approved_at,v.validated_at
+        FROM versions v JOIN outreach r ON r.id=v.record_id
+        WHERE v.kind='outreach' AND v.audience='public' AND v.withdrawn_at IS NULL AND r.parent_id=? ORDER BY v.rowid DESC`,parent),
       all(db,`SELECT s.request_id,v.title FROM support_queue s
         JOIN requests r ON r.id=s.request_id JOIN versions v ON ${publicVersion('case')}
         WHERE s.parent_id=? AND s.state IN ('pending','incomplete') AND ${publicWhere('case')} GROUP BY s.request_id,v.title`,parent)
@@ -607,13 +610,9 @@ async function parentRoutes(env:Env,req:Request,path:string,input:Input,parent:s
     }
     for(const [kind,rows] of [['case',cases],['outreach',outreach]] as const) for(const r of rows) {
       r.consents=consents.filter(c=>c.kind===kind&&c.record_id===r.id).map(({audience})=>({audience}));
-      r.versions=versions.filter(v=>v.kind===kind&&v.record_id===r.id)
-        .map(({id,title,body,details,snapshot,approved_at,validated_at,public_first_name})=>
-          ({id,title,body,details,snapshot,approved_at,validated_at,public_first_name:public_first_name??null}));
+      if(kind==='outreach') r.versions=versions.filter(v=>v.record_id===r.id);
     }
-    const publicFirstName=cases.some(r=>r.consents.some((c:Row)=>c.audience==='public'))?
-      await complaintFirstName(env,parent).catch(()=>null):null;
-    return json({cases,outreach,supports,pendingSupports,publicFirstName});
+    return json({cases,outreach,supports,pendingSupports});
   }
   if(method==='POST'&&path==='/api/parent/outreach') {
     const b=await input(z.object({school:uuid,request:uuid.optional(),nature:clean(60),channel:z.enum(channel),subject:clean(180),summary:text,sent:date,
@@ -652,23 +651,20 @@ async function parentRoutes(env:Env,req:Request,path:string,input:Input,parent:s
     }
     if(action==='consent') {
       const b=await input(selection);
-      const writes=await consentWrites(db,kind,record,parent,r.school_id,b);
+      const writes=await consentWrites(db,kind,record,parent,r.school_id,b,kind!=='case');
       if(writes.length) await db.batch(writes);
     } else if(action==='propose'||action==='approve') {
+      must(kind==='outreach','La publication des doléances est gérée par l’équipe.',403);
       must(await one(db,'SELECT granted FROM consents WHERE kind=? AND record_id=? AND audience=? AND granted=1',kind,record,'public'),'Autorisez d’abord la diffusion publique.',422);
       if(action==='propose') {
-        const b=await input(z.object({title:clean(180),body:text,details:optional(2500),recipient:optional(180),publicFirstName:clean(80).optional()}));
-        const first=kind==='case'&&b.publicFirstName?await complaintFirstName(env,parent):null;
-        must(!b.publicFirstName||first===b.publicFirstName,'Le prénom a changé. Rechargez votre suivi avant de confirmer.',409);
+        const b=await input(z.object({title:clean(180),body:text,details:optional(2500),recipient:optional(180)}));
         await db.batch([
-          put(db,`INSERT INTO versions(id,kind,record_id,audience,title,body,details,revision,author,snapshot,approved_at,public_first_name) VALUES(?,?,?,'public',?,?,?,?,?,?,CURRENT_TIMESTAMP,?)`,id(),kind,record,b.title,b.body,b.details,r.revision??null,parent,kind==='outreach'?await publicationSnapshot(db,r,b.recipient):null,first),
+          put(db,`INSERT INTO versions(id,kind,record_id,audience,title,body,details,revision,author,snapshot,approved_at) VALUES(?,?,?,'public',?,?,?,?,?,?,CURRENT_TIMESTAMP)`,id(),kind,record,b.title,b.body,b.details,r.revision??null,parent,await publicationSnapshot(db,r,b.recipient)),
           put(db,`UPDATE ${table} SET publication='proposed' WHERE id=? AND publication<>'published'`,record)
         ]);
       } else {
-        const b=await input(z.object({version:uuid,publicFirstName:clean(80).optional()}));
-        const first=kind==='case'&&b.publicFirstName?await complaintFirstName(env,parent):null;
-        must(!b.publicFirstName||first===b.publicFirstName,'Le prénom a changé. Rechargez votre suivi avant de confirmer.',409);
-        const changed=await run(db,"UPDATE versions SET approved_at=CURRENT_TIMESTAMP,public_first_name=? WHERE id=? AND kind=? AND record_id=? AND audience='public' AND withdrawn_at IS NULL AND validated_at IS NULL",first,b.version,kind,record);
+        const b=await input(z.object({version:uuid}));
+        const changed=await run(db,"UPDATE versions SET approved_at=CURRENT_TIMESTAMP WHERE id=? AND kind=? AND record_id=? AND audience='public' AND withdrawn_at IS NULL AND validated_at IS NULL",b.version,kind,record);
         must(changed.meta.changes===1,'Version indisponible.',404);
       }
     } else if(kind==='case'&&action==='complement') {
@@ -720,7 +716,7 @@ function associationPublicationCandidates() {
       AND ${granted('case','r.id',"'public'")}
       AND (${granted('case','r.id',"'associations_all'")} OR ${granted('case','r.id',"'association:'||p.id")})
       AND v.id=(SELECT newest.id FROM versions newest WHERE newest.kind='case' AND newest.record_id=r.id
-        AND newest.audience='public' AND newest.withdrawn_at IS NULL ORDER BY newest.rowid DESC LIMIT 1)`;
+        AND newest.audience='public' AND newest.approved_at IS NOT NULL AND newest.withdrawn_at IS NULL ORDER BY newest.rowid DESC LIMIT 1)`;
 }
 function checkPublicationText(v:Row) {
   must(!/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test([v.title,v.body,v.details,v.snapshot].join(' ')) &&
