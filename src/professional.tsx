@@ -51,7 +51,6 @@ const modes:Record<string,[string,FieldSpec[]]> = {
   settings:['Paramètre',[['key','Paramètre',{publisher:'Éditeur',association_label:'Libellé des associations',wait_days:'Seuil de suivi des réponses (jours)',minimum_cohort:'Effectif minimum public',parent_session_hours:'Durée session parent (heures)',parent_link_minutes:'Durée lien parent (minutes)',retention_days:'Conservation (jours)',outreach_natures:'Natures complémentaires (JSON)'}],['value','Valeur','textarea',true]]],
   school:['Établissement / campus',schoolFields],
   association:['Association',[['id','Identifiant existant','text',true],['name','Nom'],['active','Active','check']]],
-  'association-school':['Rattachement association – établissement',[['association','Identifiant association'],['school','Identifiant établissement'],['active','Actif','check']]],
   account:['Créer un compte individuel',[['username','Identifiant de connexion'],['role','Rôle',{association:'Représentant d’association',observer:'Observateur'}]]],
   'account-whatsapp':['Autoriser ou retirer un numéro WhatsApp',[['id','Identifiant du compte professionnel'],['phone','Numéro WhatsApp vérifié (vide pour retirer)','tel',true]]],
   'account-access':['Compte, suspension et récupération',[['id','Identifiant du compte'],['active','Compte actif','check'],['reset','Générer un nouveau mot de passe temporaire','check']]],
@@ -101,6 +100,15 @@ function Command({command,title,fields,defaults={},extra=[],done}:{command:strin
     {output?.parent&&<p>Fiche parent · <code>{output.parent}</code></p>}
   </form></details>;
 }
+function AssociationSchoolCommand({associations,schools,done}:{associations:Row[];schools:Row[];done:()=>void}) {
+  if(!associations.length||!schools.length) return <p>Ajoutez une association et un établissement pour configurer un rattachement.</p>;
+  const options:FieldSpec[]=[
+    ['association','Association',Object.fromEntries(associations.map(row=>[row.id,row.name]))],
+    ['school','Établissement',Object.fromEntries(schools.map(row=>[row.id,[row.name,row.campus,row.city,row.country].filter(Boolean).join(' · ')]))],
+    ['active','Actif','check']
+  ];
+  return <Command command="/admin/association-school" title="Rattachement association – établissement" fields={options} defaults={{active:true}} done={done}/>;
+}
 const labels:Record<string,string>={deliveries:'Envois WhatsApp automatisés',cases:'File des doléances',outreach:'Journal des démarches',parents:'Fiches parent privées',support_queue:'Soutiens à vérifier',accounts:'Comptes professionnels',associations:'Associations',mandates:'Mandats',observers:'Vérifications des observateurs',scopes:'Périmètres',links:'Rattachements',versions:'Versions préparées',actions:'Chronologie et propositions',positions:'Propositions de positions',corrections:'Corrections et retraits',history:'Historique des consentements',verification:'Historique des vérifications',audit:'Journal d’audit',finance:'Indicateurs financiers',stats_history:'Historique de validation des KPI',imports:'Imports',settings:'Paramètres'};
 export function Administration(){
   const session=useData('/session');
@@ -110,8 +118,8 @@ function AdminDashboard(){
   const data=useData('/admin/dashboard');
   const schools=useData('/schools');
   return <><div className="buttons"><a href="/connexion">Gérer mon mot de passe</a><Logout/><button className="secondary" onClick={data.refresh}>Actualiser les files</button></div>
-    <div className="grid two"><section><h2>Dossiers et files</h2><Load state={data}>{(d:Row)=>Object.entries(labels).map(([key,label])=><details className="record" key={key}><summary>{label}{Array.isArray(d[key])?' · '+d[key].length:''}</summary>{Array.isArray(d[key])?d[key].map((r:Row,i:number)=><details key={r.id??i}><summary>{r.title??r.name??r.subject??r.username??r.label??r.id??r.account_id??r.record_id}</summary>{key==='parents'&&r.contact?.phone&&<a href={'https://wa.me/'+r.contact.phone.replace(/^\+/,'')} target="_blank" rel="noreferrer">Ouvrir la conversation privée</a>}<pre>{JSON.stringify(r,null,2)}</pre></details>):<pre>{JSON.stringify(d[key],null,2)}</pre>}</details>)}</Load>
+    <div className="grid two"><section><h2>Dossiers et files</h2><Load state={data}>{(d:Row)=>Object.entries(labels).map(([key,label])=><details className="record" key={key}><summary>{label}{Array.isArray(d[key])?' · '+d[key].length:''}</summary>{Array.isArray(d[key])?d[key].map((r:Row,i:number)=><details key={r.id??i}><summary>{(key==='links'?`${r.association} · ${r.school} · ${r.active?'Actif':'À confirmer ou désactivé'}`:null)??r.title??r.name??r.subject??r.username??r.label??r.id??r.account_id??r.record_id}</summary>{key==='parents'&&r.contact?.phone&&<a href={'https://wa.me/'+r.contact.phone.replace(/^\+/,'')} target="_blank" rel="noreferrer">Ouvrir la conversation privée</a>}<pre>{JSON.stringify(r,null,2)}</pre></details>):<pre>{JSON.stringify(d[key],null,2)}</pre>}</details>)}</Load>
     <details className="record"><summary>Identifiants de l’annuaire</summary><Load state={schools}>{(rows:Row[])=><div>{rows.map(r=><div className="listline" key={r.id}>{r.name} · {r.city} · {r.country}<code>{r.id}</code></div>)}</div>}</Load></details></section>
-    <section><h2>Opérations</h2><DirectoryImport done={()=>{data.refresh();schools.refresh();}}/>{Object.entries(modes).map(([key,[title,fields]])=><Command key={key} command={'/admin/'+key} title={title} fields={fields} defaults={{active:['school','association','association-school','mandate'].includes(key)}}/>)}</section></div>
+    <section><h2>Opérations</h2><Load state={data}>{d=><Load state={schools}>{rows=><AssociationSchoolCommand associations={d.associations} schools={rows} done={data.refresh}/>}</Load>}</Load><DirectoryImport done={()=>{data.refresh();schools.refresh();}}/>{Object.entries(modes).map(([key,[title,fields]])=><Command key={key} command={'/admin/'+key} title={title} fields={fields} defaults={{active:['school','association','mandate'].includes(key)}} done={key==='association'?data.refresh:undefined}/>)}</section></div>
   </>;
 }

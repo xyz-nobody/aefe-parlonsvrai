@@ -697,7 +697,7 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
       accounts:'SELECT id,username,role,active,temporary FROM accounts ORDER BY username LIMIT 200',
       associations:'SELECT * FROM parent_associations ORDER BY name LIMIT 200',
       mandates:'SELECT * FROM mandates LIMIT 200', observers:'SELECT * FROM observers LIMIT 200',
-      scopes:'SELECT * FROM observer_scopes LIMIT 200', links:'SELECT * FROM association_schools LIMIT 200',
+      scopes:'SELECT * FROM observer_scopes LIMIT 200', links:'SELECT l.*,a.name association,e.name school,e.city,e.country,e.campus FROM association_schools l JOIN parent_associations a ON a.id=l.association_id JOIN schools e ON e.id=l.school_id ORDER BY e.country,e.city,e.name,a.name LIMIT 200',
       versions:'SELECT * FROM versions ORDER BY rowid DESC LIMIT 100',
       actions:'SELECT * FROM actions ORDER BY date DESC LIMIT 100',
       positions:'SELECT * FROM position_proposals ORDER BY created_at DESC LIMIT 100',

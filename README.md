@@ -100,6 +100,20 @@ Pour une installation vide, générez les clés de chiffrement, d’indexation e
 - Pour changer les clés de chiffrement et HMAC, suspendez les écritures, sauvegardez la base, déchiffrez avec l’ancienne clé, rechiffrez avec la nouvelle et recalculez les index HMAC sur les numéros normalisés. Vérifiez sur une copie, basculez ensuite les deux secrets et révoquez sessions et liens. La rotation nécessite un outil de migration dédié. Les secrets Meta et Turnstile se changent indépendamment.
 - La tâche quotidienne nettoie jetons, sessions, limites et réservations anciennes, et efface les coordonnées de contacts non vérifiés arrivés à l’échéance de conservation. Une commande administrative avec confirmation explicite retire les publications et les consentements, révoque les accès et efface les coordonnées et les récits d’une fiche après validation de la demande. Des références administratives et données historiques minimisées restent en base. La purge des sauvegardes suit la politique de conservation de l’éditeur.
 
+
+### Recensement des associations de parents au Maroc
+
+Dans `/administration`, ajoutez une association via **Opérations → Association**. Dans **Rattachement association – établissement**, choisissez l’association et l’établissement, puis cochez **Actif** pour rendre le rattachement sélectionnable au dépôt. La rubrique **Dossiers et files → Rattachements** affiche les liens existants par nom.
+
+Le script Python `scripts/import-associations-maroc.py` rapproche le CSV sourcé `data/associations-maroc.csv` de l’annuaire par clé d’établissement exacte. Avec la bibliothèque standard de Python 3, il affiche la couverture, les sources et les établissements sans entrée. Il lit les sources déjà vérifiées et consignées dans le CSV. Les liens nouveaux restent inactifs jusqu’à confirmation dans l’administration. Un nouvel import conserve les rattachements et décisions existants. L’annuaire doit être importé avant ce fichier.
+
+```bash
+python3 scripts/import-associations-maroc.py --sql /tmp/aefe-associations-maroc.sql
+wrangler d1 execute DB --remote --config wrangler.toml --file /tmp/aefe-associations-maroc.sql
+```
+
+Couverture initiale : 17 rapprochements proposés pour 9 des 45 établissements que l’annuaire classe sous `Maroc`. Les 36 autres restent à documenter. Les candidatures sont identifiées dans le CSV. L’école Adrien Berchet est citée par des associations tangéroises et reste hors de cet import faute d’entrée distincte dans le CSV d’annuaire. La page éditoriale `/ape` conserve ses propres contenus.
+
 ## Connexion avec WhatsApp (AuthAction)
 
 Le mode production exige AuthAction pour déposer, soutenir et ouvrir le suivi personnel, ainsi que pour ouvrir l’espace des représentants d’associations et des observateurs. Le compte d’administration conserve son mot de passe et son TOTP. Configurez la connexion WhatsApp de l’application SPA dans AuthAction. Le Worker redirige vers la connexion hébergée AuthAction et échange le code de retour avec PKCE.
