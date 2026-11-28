@@ -121,7 +121,7 @@ export function SchoolPicker({value,change}:{value:string;change:(id:string)=>vo
     </div>;
   }}</Load>;
 }
-export const emptyConsent=()=>({associations:[] as string[],allAssociations:false,sharePhone:false,shareIdentity:false,associationReview:false,press:false,elected:false,official:false,public:false,stats:false});
+export const emptyConsent=()=>({associations:[] as string[],allAssociations:false,sharePhone:false,shareIdentity:false,associationReview:false,shareOriginal:false,press:false,elected:false,official:false,public:false,stats:false});
 export type Consent=ReturnType<typeof emptyConsent>;
 export function ConsentFields({school,value,change,stats=false}:{school:string;value:Consent;change:(c:Consent)=>void;stats?:boolean}) {
   const label=useConfig().associationLabel??'Associations de parents d’élèves';
@@ -131,8 +131,8 @@ export function ConsentFields({school,value,change,stats=false}:{school:string;v
   return <fieldset><legend>Vos choix de partage</legend>
     <p>Chaque accord concerne ce dossier uniquement. Il s’applique après vérification, dans le périmètre des destinataires habilités aujourd’hui ou ultérieurement, et peut être retiré depuis votre suivi.</p>
     <h3>{label}</h3>
-    {!stats&&<><label className="check"><input type="checkbox" checked={value.allAssociations} onChange={e=>change({...value,allAssociations:e.target.checked})}/>Autoriser toutes les associations de parents d’élèves habilitées à lire la version expurgée</label>
-      <p className="muted">Ce choix inclut les APE habilitées pour cet établissement ou son pays, y compris celles habilitées ultérieurement. La lecture est ouverte après vérification et validation de la version expurgée.</p>
+    {!stats&&<><label className="check"><input type="checkbox" checked={value.allAssociations} onChange={e=>change({...value,allAssociations:e.target.checked})}/>Autoriser toutes les associations de parents d’élèves habilitées à lire la doléance partagée</label>
+      <p className="muted">Ce choix inclut les APE habilitées pour cet établissement ou son pays, y compris celles habilitées ultérieurement. La lecture est ouverte après vérification et contrôle du texte.</p>
     </>}
     {showSchoolAssociations&&data.error&&<p role="alert">{data.error}</p>}
     {showSchoolAssociations&&school&&!data.data&&!data.error&&<p role="status">Chargement des associations…</p>}
@@ -142,13 +142,25 @@ export function ConsentFields({school,value,change,stats=false}:{school:string;v
     {Object.entries(identityCategories).map(([k,label])=><label className="check" key={k}><input type="checkbox" checked={value[k as 'press']} onChange={e=>change({...value,[k]:e.target.checked})}/>{label} vérifiés et habilités</label>)}
     {!stats&&<label className="check"><input type="checkbox" checked={value.sharePhone} onChange={e=>change({...value,sharePhone:e.target.checked})}/>Autoriser les associations et observateurs que j’ai choisis à consulter mon numéro WhatsApp pour me recontacter en privé. Mon numéro ne sera jamais affiché sur la fiche publique.</label>}
     {!stats&&<>
+      <label className="check"><input type="checkbox" checked={value.shareOriginal} onChange={e=>change({...value,shareOriginal:e.target.checked})}/>Autoriser la lecture de mon sujet, de mon récit et de ma demande tels que je les ai rédigés, par les destinataires privés choisis</label>
+      <p className="muted">Relisez votre texte et retirez les noms d’enfants, numéros de téléphone et coordonnées. Utilisez les champs privés dédiés pour ces informations.</p>
       <label className="check"><input type="checkbox" checked={value.shareIdentity} onChange={e=>change({...value,shareIdentity:e.target.checked})}/>Partager en privé mon prénom et mon nom avec les associations et observateurs autorisés pour cette doléance</label>
       <label className="check"><input type="checkbox" checked={value.associationReview} onChange={e=>change({...value,associationReview:e.target.checked})}/>Autoriser les APE habilitées pour cet établissement ou ce pays à participer à la vérification avant validation du dossier</label>
-      <p className="muted">Pour cette vérification, les APE accèdent à un texte expurgé préparé par l’équipe et aux coordonnées que vous avez choisi de partager.</p>
+      <p className="muted">La participation des APE nécessite aussi votre accord pour la lecture du texte original.</p>
     </>}
     <label className="check"><input type="checkbox" checked={value.public} onChange={e=>change({...value,public:e.target.checked})}/>Proposer une version publique à approuver avant publication</label>
     {stats&&<label className="check"><input type="checkbox" checked={value.stats} onChange={e=>change({...value,stats:e.target.checked})}/>Contribuer aux statistiques publiques agrégées après contrôle</label>}
   </fieldset>;
+}
+export function DeleteComplaint({endpoint,recordId,done}:{endpoint:string;recordId?:string;done:()=>void}) {
+  const m=useMutation();
+  return <details className="record"><summary>Effacer cette doléance</summary>
+    <p>Cette action est définitive. La doléance, sa publication, ses soutiens et sa chronologie sont supprimés. Les démarches liées restent accessibles séparément.</p>
+    <form className="form" onSubmit={e=>void m.send(endpoint,{...formData(e),id:recordId},done)}>
+      <Field label="Saisissez EFFACER pour confirmer"><input name="confirmation" pattern="EFFACER" autoComplete="off" required/></Field>
+      <button className="secondary" disabled={m.busy}>Effacer définitivement</button>{m.status}
+    </form>
+  </details>;
 }
 export function useMutation() {
   const [message,set]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(false);

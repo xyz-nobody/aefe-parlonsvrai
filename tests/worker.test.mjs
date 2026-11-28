@@ -73,24 +73,28 @@ test('Références juridiques publiques par pays',async()=>{
   assert.equal(rows.find(row=>row.country==='Vietnam').parliament_url,null);
 });
 test('Consentements par catégorie, mandats, vérification préalable, retrait et suspension',async()=>{
-  const b={key:uid(),school,category:'Autre',title:'Titre privé',original:'Récit original jamais diffusé',desired:'Demande privée',applicant:{first:'Prénom privé déclaré',last:'Nom privé déclaré'},relationship:'Parent d’élève',student:{first:'Enfant confidentiel',className:'CP'},consent:{associations:[association],press:true,public:true}};
+  const b={key:uid(),school,category:'Autre',title:'Titre privé',original:'Récit original jamais diffusé',desired:'Demande privée',applicant:{first:'Prénom privé déclaré',last:'Nom privé déclaré'},relationship:'Parent d’élève',student:{first:'Enfant confidentiel',className:'CP'},consent:{shareOriginal:true,associations:[association],press:true,public:true}};
   record=(await expect(bulk('/api/submit','parent',b),201)).reference;
   await expect(bulk('/api/submit','parent',b));
-  const shared=await expect(bulk('/api/admin/version','admin',{kind:'case',id:record,audience:'shared',title:'Titre partagé',body:'Version expurgée'}));
-  await expect(bulk('/api/admin/publish','admin',{id:shared.reference}),404);
+  await expect(bulk('/api/admin/version','admin',{kind:'case',id:record,audience:'shared',title:'Titre partagé',body:'Texte réécrit'}),422);
+  const shared=await first("SELECT id FROM versions WHERE record_id=? AND audience='shared'",record);
+  await expect(bulk('/api/admin/publish','admin',{id:shared.id}),404);
   assert.equal((await expect(bulk('/api/workspace','press'))).case.length,0);
   await expect(verify(record));
-  await expect(bulk('/api/admin/publish','admin',{id:shared.reference}));
+  await expect(bulk('/api/admin/publish','admin',{id:shared.id}));
   assert.equal((await expect(bulk('/api/cases'))).total,0);
+  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{associations:[association],press:true,public:true}));
+  assert.equal((await expect(bulk('/api/workspace','association'))).case.length,0);
+  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{shareOriginal:true,associations:[association],press:true,public:true}));
   for(const role of ['association','press']) {
     const entry=(await expect(bulk('/api/workspace',role))).case[0];
-    assert.equal(entry.body,'Version expurgée');
+    assert.equal(entry.body,b.original);
     assert.doesNotMatch(JSON.stringify(entry),/student|Enfant confidentiel/);
   }
   for(const role of ['other','elected','official']) assert.equal((await expect(bulk('/api/workspace',role))).case.length,0);
   const contact='/api/workspace/case/'+record+'/contact';
   await expect(bulk(contact,'association'),404);
-  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{sharePhone:true,associations:[association],press:true,public:true}));
+  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{sharePhone:true,shareOriginal:true,associations:[association],press:true,public:true}));
   for(const role of ['association','press']) {
     assert.deepEqual(await expect(bulk(contact,role)),{phone:'+33612345678'});
     const workspace=await expect(bulk('/api/workspace',role));
@@ -100,22 +104,22 @@ test('Consentements par catégorie, mandats, vérification préalable, retrait e
   await expect(bulk(contact,'elected'),404);
   await expect(bulk(contact,'other'),404);
   await expect(bulk(contact),403);
-  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{associations:[association],press:true,public:true}));
+  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{shareOriginal:true,associations:[association],press:true,public:true}));
   await expect(bulk(contact,'press'),404);
 
   await run('UPDATE mandates SET school_id=? WHERE account_id=?',other,otherRep);
-  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{allAssociations:true,associations:[association],press:true,public:true}));
+  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{allAssociations:true,shareOriginal:true,associations:[association],press:true,public:true}));
   assert.equal((await expect(bulk('/api/workspace','other'))).case.length,0);
   const countryMandate={account:otherRep,association:notChosen,country:'France externe'};
   await expect(bulk('/api/admin/country-mandate','admin',{...countryMandate,active:true}));
   const broadlyShared=(await expect(bulk('/api/workspace','other'))).case[0];
-  assert.equal(broadlyShared.body,'Version expurgée');
-  assert.doesNotMatch(JSON.stringify(broadlyShared),/student|Enfant confidentiel|Récit original/);
+  assert.equal(broadlyShared.body,b.original);
+  assert.doesNotMatch(JSON.stringify(broadlyShared),/student|Enfant confidentiel|Nom privé déclaré/);
   assert.equal((await expect(bulk('/api/workspace','elected'))).case.length,0);
   assert.equal((await expect(bulk('/api/cases'))).total,0);
   await expect(bulk('/api/admin/country-mandate','admin',{...countryMandate,active:false}));
   assert.equal((await expect(bulk('/api/workspace','other'))).case.length,0);
-  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{associations:[association],press:true,public:true}));
+  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{shareOriginal:true,associations:[association],press:true,public:true}));
   assert.equal((await expect(bulk('/api/workspace','other'))).case.length,0);
   await run('UPDATE mandates SET school_id=? WHERE account_id=?',school,otherRep);
 
@@ -190,7 +194,7 @@ test('Publication par version et positions sous mandat, soutiens concurrents et 
   assert.equal((await expect(bulk('/api/cases/'+record))).supports,0);
 });
 test('Un examen APE nécessite l’accord, le périmètre et une version expurgée contrôlée',async()=>{
-  const consent={allAssociations:true,associationReview:true,shareIdentity:true};
+  const consent={allAssociations:true,associationReview:true,shareIdentity:true,shareOriginal:true};
   const body={key:uid(),school,category:'Autre',title:'Titre original',original:'Récit confidentiel',desired:'Une réponse',
     applicant:{first:'Prénom privé déclaré',last:'Nom privé déclaré'},relationship:'Parent d’élève',consent};
   const target=(await expect(bulk('/api/submit','parent',body),201)).reference;
@@ -198,15 +202,15 @@ test('Un examen APE nécessite l’accord, le périmètre et une version expurg�
   const contact='/api/workspace/case/'+target+'/contact';
   const review={request:target,association:notChosen,method:'Adhérent d’une APE',result:'confirmed'};
   await expect(bulk('/api/workspace/review','other',review),404);
-  const version=await expect(bulk('/api/admin/version','admin',{kind:'case',id:target,audience:'shared',title:'Version de travail',body:'Récit expurgé'}));
-  await expect(bulk('/api/admin/publish','admin',{id:version.reference}));
+  const version=await first("SELECT id FROM versions WHERE record_id=? AND audience='shared'",target);
+  await expect(bulk('/api/admin/publish','admin',{id:version.id}));
   await run('UPDATE mandates SET school_id=? WHERE account_id=?',other,otherRep);
   await expect(bulk('/api/workspace/review','other',review),404);
   const countryMandate={account:otherRep,association:notChosen,country:'France externe'};
   await expect(bulk('/api/admin/country-mandate','admin',{...countryMandate,active:true}));
   const queue=(await expect(bulk('/api/workspace','other'))).reviewCases;
-  assert.equal(queue.find(r=>r.id===target).body,'Récit expurgé');
-  assert.doesNotMatch(JSON.stringify(queue),/Récit confidentiel|Nom privé déclaré|33612345678/);
+  assert.equal(queue.find(r=>r.id===target).body,body.original);
+  assert.doesNotMatch(JSON.stringify(queue),/Nom privé déclaré|33612345678/);
   assert.deepEqual(await expect(bulk(contact,'other')),{first:'Prénom privé déclaré',last:'Nom privé déclaré'});
   await expect(bulk(progress,'other'),404);
   await expect(bulk('/api/workspace/review','elected',review),403);
@@ -226,6 +230,34 @@ test('Un examen APE nécessite l’accord, le périmètre et une version expurg�
   await expect(bulk(contact,'other'),404);
   await expect(bulk('/api/admin/country-mandate','admin',{...countryMandate,active:false}));
   await run('UPDATE mandates SET school_id=? WHERE account_id=?',school,otherRep);
+});
+
+test('L’effacement d’une seule doléance retire la publication et conserve les démarches liées',async()=>{
+  const body={key:uid(),school,category:'Autre',title:'Doléance à effacer',original:'Faits signalés',desired:'Une réponse',
+    applicant:{first:'Prénom privé déclaré',last:'Nom privé déclaré'},relationship:'Parent d’élève',consent:{public:true,shareOriginal:true,allAssociations:true}};
+  const target=(await expect(bulk('/api/submit','parent',body),201)).reference;
+  const endpoint='/api/parent/case/'+target+'/delete';
+  await expect(bulk(endpoint,'parent',{confirmation:'non'}),422);
+  await expect(bulk('/api/admin/delete-case','association',{id:target,confirmation:'EFFACER'}),403);
+  await expect(verify(target));
+  await expect(bulk('/api/parent/case/'+target+'/propose','parent',{title:'Doléance à effacer',body:'Faits signalés'}));
+  const version=await first("SELECT id FROM versions WHERE record_id=? AND audience='public'",target);
+  await expect(bulk('/api/admin/publish','admin',{id:version.id}));
+  const outreach=uid();
+  await run("INSERT INTO outreach(id,parent_id,school_id,request_id,nature,channel,subject,summary,parties,sent) VALUES(?,?,?,?, 'request','email','Démarche liée','Résumé',?,'2026-01-01')",outreach,parent,school,target,await seal(enc,{}));
+  await expect(bulk('/api/parent/case/'+target+'/complement','parent',{body:'Complément à effacer'}));
+  await expect(bulk('/api/support','parent',{key:uid(),request:target}),201);
+  await expect(bulk('/api/cases/'+target));
+  await expect(bulk(endpoint,'parent',{confirmation:'EFFACER'}));
+  await expect(bulk('/api/cases/'+target),404);
+  assert.equal(await first('SELECT id FROM requests WHERE id=?',target),null);
+  assert.equal((await first("SELECT COUNT(*) n FROM audit WHERE action='case_deleted' AND target=?",target)).n,1);
+  assert.equal(await first('SELECT id FROM versions WHERE record_id=?',target),null);
+  assert.equal(await first('SELECT request_id FROM supports WHERE request_id=?',target),null);
+  assert.equal((await first('SELECT request_id FROM outreach WHERE id=?',outreach)).request_id,null);
+  const second=(await expect(bulk('/api/submit','parent',{...body,key:uid()}),201)).reference;
+  await expect(bulk('/api/admin/delete-case','admin',{id:second,confirmation:'EFFACER'}));
+  await expect(bulk('/api/admin/case/'+second,'admin'),404);
 });
 
 test('Un dépôt avec un numéro connu ne crée pas de session. Le lien doit être confirmé et est à usage unique',async()=>{

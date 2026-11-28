@@ -1,6 +1,6 @@
 import { verificationMethods } from '../relationships';
 import { useState } from 'react';
-import { Field,Load,Page,Select,WhatsApp,api,dateLabel,follow,formData,identityCategories,publication,stance,statuses,useData,useMutation,verification,type Row } from './common';
+import { DeleteComplaint,Field,Load,Page,Select,WhatsApp,api,dateLabel,follow,formData,identityCategories,publication,stance,statuses,useData,useMutation,verification,type Row } from './common';
 import { DirectoryImport } from './directory-import';
 import { KpiCards } from './public';
 
@@ -260,14 +260,15 @@ function ComplaintOperations({r,refresh,progress}:{r:Row;refresh:()=>void;progre
         </div>}
         {d.reviews.length>0&&<><h3>Vérifications communiquées par les APE</h3>{d.reviews.map((v:Row)=><p key={v.id}>{v.association} · {v.method} · {reviewOutcomes[v.result as keyof typeof reviewOutcomes]} · {dateLabel(v.created_at)}</p>)}</>}
         <h3>Diffusion</h3>
-        {shared&&operation('version','Préparer une version pour les destinataires habilités',{kind:'case',id:r.id,audience:'shared',recipient:''})}
+        {shared&&<p>{audiences.has('share_original')?'Le partage reprend le sujet, le récit et la demande tels que l’auteur les a écrits. Contrôlez les données personnelles avant d’ouvrir l’accès.':'Le parent doit autoriser le partage de son texte original depuis son suivi.'}</p>}
         {audiences.has('public')?operation('version','Préparer une version publique à faire approuver',{kind:'case',id:r.id,audience:'public',recipient:''}):<p>Le parent n’a pas autorisé la publication.</p>}
         {d.versions.map((v:Row)=><details className="record" key={v.id}><summary>{v.title} · {v.audience==='public'?'Public':'Partage habilité'} · {v.validated_at?'Validée':v.audience==='public'&&!v.approved_at?'En attente de l’accord du parent':'À valider'}</summary>
           <p className="preline">{v.body}</p>{v.details&&<p className="preline">{v.details}</p>}
-          {!v.validated_at&&(v.audience==='shared'?shared&&(r.verification==='verified'||(['pending','incomplete'].includes(r.verification)&&audiences.has('ape_review'))):r.verification==='verified'&&audiences.has('public')&&v.approved_at)&&
-            <button type="button" className="primary" disabled={mutation.busy} onClick={()=>void mutation.send('/admin/publish',{id:v.id},done)}>{v.audience==='public'?'Valider et publier cette version':'Valider la version partagée'}</button>}
+          {!v.validated_at&&(v.audience==='shared'?shared&&audiences.has('share_original')&&(r.verification==='verified'||(['pending','incomplete'].includes(r.verification)&&audiences.has('ape_review'))):r.verification==='verified'&&audiences.has('public')&&v.approved_at)&&
+            <button type="button" className="primary" disabled={mutation.busy} onClick={()=>void mutation.send('/admin/publish',{id:v.id},done)}>{v.audience==='public'?'Valider et publier cette version':'Ouvrir l’accès au texte original'}</button>}
         </details>)}
         {r.publication==='published'&&<p><a href={'/doleances/'+r.id}>Voir la fiche publique</a></p>}
+        <DeleteComplaint endpoint="/admin/delete-case" recordId={r.id} done={refresh}/>
         </>}{mutation.status}
         {progress&&<><h3>Avancement</h3>
         {operation('followup','Changer l’étape du suivi',{id:r.id},{state:r.followup})}
