@@ -10,7 +10,7 @@ const school=randomUUID(), admin=randomUUID(), account=randomUUID();
 const adminCookie='__Host-aefe='+'a'.repeat(64);
 const hash=s=>createHash('sha256').update(s).digest('hex');
 let mf,db,transactions=0,providerChecks=0,ready=false,session;
-let rejectToken=false;
+let rejectToken=0;
 const run=(sql,...args)=>db.prepare(sql).bind(...args).run();
 const one=(sql,...args)=>db.prepare(sql).bind(...args).first();
 
@@ -33,7 +33,7 @@ before(async()=>{
       assert.equal(u.origin,'https://test.eu.authaction.com');
       if(u.pathname==='/oauth2/m2m/token') {
         assert.equal((await req.json()).client_secret,'mock-only');
-        if(rejectToken) return Response.json({detail:'private upstream detail'},{status:401});
+        if(rejectToken) return Response.json({detail:'private upstream detail'},{status:rejectToken});
         return Response.json({access_token:'mock-token'});
       }
       if(u.pathname.endsWith('/app/transaction')) {
@@ -58,14 +58,15 @@ before(async()=>{
 after(async()=>{await mf?.dispose();});
 
 test('Un refus M2M fournit une référence sans exposer la réponse du prestataire',async()=>{
-  rejectToken=true;
+  rejectToken=403;
   try {
     const response=await start();
     assert.equal(response.status,502);
-    assert.deepEqual(response.json,{error:'La connexion WhatsApp a échoué. Référence : WA-M2M-401.'});
+    assert.match(response.json.error,/AuthAction Management API.*WA-M2M-403/);
+    assert.doesNotMatch(response.json.error,/private upstream detail/);
     assert.equal(transactions,0);
   } finally {
-    rejectToken=false;
+    rejectToken=0;
   }
 });
 

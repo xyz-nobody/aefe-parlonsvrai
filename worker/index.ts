@@ -37,7 +37,9 @@ const put = (db:D1Database,q:string,...args:unknown[]) => db.prepare(q).bind(...
 const one = (db:D1Database,q:string,...args:unknown[]) => put(db,q,...args).first<Row>();
 const all = async (db:D1Database,q:string,...args:unknown[]) => (await put(db,q,...args).all<Row>()).results;
 const run = (db:D1Database,q:string,...args:unknown[]) => put(db,q,...args).run();
-class Failure extends Error { constructor(public status:number,message:string) { super(message); } }
+class Failure extends Error {
+  constructor(public status:number,message:string,readonly headers?:HeadersInit) { super(message); }
+}
 function must(condition:unknown,message='Accès indisponible.',status=403): asserts condition {
   if (!condition) throw new Failure(status,message);
 }
@@ -82,12 +84,15 @@ async function consentWrites(db:D1Database,kind:string,record:string,parent:stri
     ];
   });
 }
-async function throttle(db:D1Database,env:Env,req:Request,route:string,max:number) {
+async function throttle(db:D1Database,env:Env,req:Request,route:string,max:number,window=600) {
   must(env.PHONE_INDEX_KEY?.length>=32,'Service temporairement indisponible.',503);
-  const epoch=Math.floor(now()/600);
+  const time=now(), epoch=Math.floor(time/window), expires=(epoch+1)*window;
   const bucket=await mac(env.PHONE_INDEX_KEY,`rate:${route}:${epoch}:${req.headers.get('CF-Connecting-IP')??'local'}`);
-  const state=await one(db,'INSERT INTO rate_limits(bucket,count,expires) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=count+1 RETURNING count',bucket,(epoch+1)*600);
-  must(state && state.count<=max,'Trop de tentatives. Réessayez dans quelques minutes.',429);
+  const state=await one(db,'INSERT INTO rate_limits(bucket,count,expires) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=count+1 RETURNING count',bucket,expires);
+  if(!state || state.count>max) {
+    const wait=expires-time;
+    throw new Failure(429,`Trop de tentatives. Réessayez dans ${wait} s.`,{'Retry-After':String(wait)});
+  }
 }
 async function turnstile(env:Env,proof:string) {
   if (env.APP_ENV==='local'&&!env.TURNSTILE_SECRET) return;
@@ -313,8 +318,8 @@ async function whatsappAuthentication(env:Env,req:Request,path:string,input:Inpu
   const db=env.DB;
   const name=env.APP_ENV==='local'?'aefe_whatsapp':'__Host-aefe-whatsapp';
   if(path.endsWith('/start')) {
-    await throttle(db,env,req,path,8);
     const {purpose}=await input(z.object({purpose:z.enum(['parent','professional']).default('parent')}));
+    await throttle(db,env,req,path,8,60);
     const start=await provider.start();
     const secret=token(), expiry=Math.min(now()+600,Math.floor(Date.parse(start.expiresAt)/1000));
     must(expiry>now(),'La connexion WhatsApp a expiré.',409);
@@ -995,10 +1000,13 @@ export default {
         } else response=await env.ASSETS.fetch(req);
       }
     } catch(e) {
-      if(e instanceof Failure) response=json({error:e.message},e.status);
+      if(e instanceof Failure) response=json({error:e.message},e.status,e.headers);
       else if(e instanceof AuthActionError) {
         const reason=e.reason==='network'?'RESEAU':e.reason==='format'?'FORMAT':e.reason;
-        response=json({error:`La connexion WhatsApp a échoué. Référence : WA-${e.operation.toUpperCase()}-${reason}.`},502);
+        const message=e.operation==='M2M' && e.reason===403
+          ? 'AuthAction a refusé le jeton serveur (HTTP 403). Vérifiez l’accès de l’application Machine-to-Machine à AuthAction Management API et que ses identifiants appartiennent au même tenant.'
+          : 'La connexion WhatsApp a échoué.';
+        response=json({error:`${message} Référence : WA-${e.operation.toUpperCase()}-${reason}.`},502);
       }
       else if(e instanceof z.ZodError) response=json({error:'Vérifiez les champs indiqués.',fields:e.issues.map(x=>x.path.join('.'))},422);
       else response=json({error:'Une erreur empêche cette opération. Réessayez ou contactez l’équipe.'},500);
