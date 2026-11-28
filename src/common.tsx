@@ -4,9 +4,22 @@ export const Config=createContext<Row>({});
 export const useConfig=()=>useContext(Config);
 export async function api<T=any>(url:string,body?:unknown):Promise<T> {
   const response=await fetch('/api'+url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const data=await response.json() as any;
-  if(!response.ok) throw new Error(data.error+(data.fields?.length?' ('+data.fields.join(', ')+')':''));
-  return data;
+  const raw=await response.text();
+  let data:Row|null;
+  try {
+    data=JSON.parse(raw);
+  } catch {
+    if(!response.ok&&/\berror(?:\s+code)?\s*:?\s+1102\b/i.test(raw)) {
+      throw new Error('Cloudflare a interrompu le traitement car le Worker a dépassé une limite de ressources (1102).');
+    }
+    throw new Error(`Le serveur a renvoyé une réponse inattendue (HTTP ${response.status}). Réessayez dans quelques instants.`);
+  }
+  if(!response.ok) {
+    const message=typeof data?.error==='string'?data.error:`Le serveur a refusé la requête (HTTP ${response.status}).`;
+    const fields=Array.isArray(data?.fields)&&data.fields.length?' ('+data.fields.join(', ')+')':'';
+    throw new Error(message+fields);
+  }
+  return data as T;
 }
 export function useData<T=any>(url:string) {
   const [state,set]=useState<{url?:string;data?:T;error?:string}>({});
