@@ -42,7 +42,17 @@ export async function unseal(key: string,value: string) {
   return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(iv)},k,decode(data))));
 }
 export async function password(value: string, salt = token()) {
-  return salt+'.'+hex(await pbkdf2Async(sha256,bytes(value),bytes(salt),{c:600000,dkLen:32}));
+  const iterations=600000;
+  const key=await crypto.subtle.importKey('raw',bytes(value),'PBKDF2',false,['deriveBits']);
+  try {
+    const derived=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:bytes(salt),iterations},key,256);
+    return salt+'.'+hex(derived);
+  } catch(error) {
+    // Some Workers runtimes cap the native iteration count independently of the CPU budget.
+    if(!(error instanceof Error) || (error.name!=='NotSupportedError'&&!/iteration counts above/i.test(error.message))) throw error;
+    const derived=await pbkdf2Async(sha256,bytes(value),bytes(salt),{c:iterations,dkLen:32});
+    return salt+'.'+hex(derived);
+  }
 }
 export async function totp(secret: string, code: string) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';

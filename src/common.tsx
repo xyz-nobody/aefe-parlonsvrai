@@ -12,6 +12,11 @@ export async function api<T=any>(url:string,body?:unknown):Promise<T> {
     if(!response.ok&&/\berror(?:\s+code)?\s*:?\s+1102\b/i.test(raw)) {
       throw new Error('Cloudflare a interrompu le traitement car le Worker a dépassé une limite de ressources (1102).');
     }
+    if(response.status===503) {
+      const ray=response.headers.get('CF-Ray')??'';
+      const reference=/^[a-zA-Z0-9-]{1,64}$/.test(ray)?` Ray ID : ${ray}.`:'';
+      throw new Error(`Le Worker est temporairement indisponible (HTTP 503).${reference} Réessayez dans quelques instants.`);
+    }
     throw new Error(`Le serveur a renvoyé une réponse inattendue (HTTP ${response.status}). Réessayez dans quelques instants.`);
   }
   if(!response.ok) {

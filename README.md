@@ -28,6 +28,8 @@ Générez trois secrets différents avec la commande Node. Renseignez `CONTACT_K
 3. Utilisez `/connexion` avec mot de passe et TOTP, puis `/administration`. Attendez le code TOTP suivant si le code actuel a été utilisé pour une autre connexion.
 4. Retirez `BOOTSTRAP_TOKEN` du Worker et du terminal. D1 interdit la création répétée d’un premier administrateur même si le secret demeure. Pour une perte simultanée des facteurs administrateur, prévoyez un canal de récupération Cloudflare sous contrôle de l’éditeur avec accès D1 séparé.
 
+Sur une machine sans Node, exécutez `python3 scripts/bootstrap-admin.py --username mon-identifiant --worker-secrets /chemin/sauvegarde-worker.txt`. Le script crée ou réutilise le fichier privé `/tmp/admin-secrets.txt` et confirme la création après saisie du code TOTP. Sans `--worker-secrets`, il demande le jeton par saisie masquée. Copiez les identifiants dans un coffre durable.
+
 Consultez le [guide administrateur](docs/administration.md#ouvrir-ladministration) pour ouvrir le tableau de bord, créer les comptes des associations et des observateurs et gérer les publications.
 
 ### Vérification
