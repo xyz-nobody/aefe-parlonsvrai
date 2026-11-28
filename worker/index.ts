@@ -57,7 +57,7 @@ function today() { return new Date().toISOString().slice(0,10); }
 function validDates(sent:string,...dates:(string|null|undefined)[]) {
   must(dates.every(d=>!d || (d>=sent && d<=today())),'Vérifiez les dates des événements.',422);
 }
-const selection = z.object({associations:z.array(uuid).max(20).default([]),allAssociations:z.boolean().default(false),press:z.boolean().default(false),elected:z.boolean().default(false),official:z.boolean().default(false),public:z.boolean().default(false),stats:z.boolean().default(false)});
+const selection = z.object({associations:z.array(uuid).max(20).default([]),allAssociations:z.boolean().default(false),sharePhone:z.boolean().default(false),press:z.boolean().default(false),elected:z.boolean().default(false),official:z.boolean().default(false),public:z.boolean().default(false),stats:z.boolean().default(false)});
 async function verifySchool(db:D1Database,school:string) {
   lookup(await one(db,'SELECT id FROM schools WHERE id=? AND active=1',school));
 }
@@ -66,9 +66,9 @@ async function consentWrites(db:D1Database,kind:string,record:string,parent:stri
   const previous = await all(db,'SELECT audience FROM consents WHERE kind=? AND record_id=? AND granted=1',kind,record);
   const active = new Set(linked.map(x=>x.id));
   must(s.associations.every(x=>active.has(x)||previous.some(p=>p.audience==='association:'+x)),'Association indisponible dans cet établissement.',422);
-  const selected = new Set([...s.associations.filter(x=>active.has(x)).map(x=>'association:'+x),...(kind==='case'&&s.allAssociations?['associations_all']:[]),...categories.filter(c=>s[c]),...(s.public?['public']:[]),...(kind==='outreach'&&s.stats?['stats']:[])]);
+  const selected = new Set([...s.associations.filter(x=>active.has(x)).map(x=>'association:'+x),...(kind==='case'&&s.allAssociations?['associations_all']:[]),...(kind==='case'&&s.sharePhone?['contact_phone']:[]),...categories.filter(c=>s[c]),...(s.public?['public']:[]),...(kind==='outreach'&&s.stats?['stats']:[])]);
   const keys = new Set([...selected].filter(x=>x.startsWith('association:')));
-  for(const key of [...categories,'public',...(kind==='case'?['associations_all']:[]),...(kind==='outreach'?['stats']:[]),...previous.map(x=>x.audience)]) keys.add(key);
+  for(const key of [...categories,'public',...(kind==='case'?['associations_all','contact_phone']:[]),...(kind==='outreach'?['stats']:[]),...previous.map(x=>x.audience)]) keys.add(key);
   return [...keys].flatMap(key=>{
     const allowed=+selected.has(key);
     return [
@@ -515,7 +515,10 @@ async function parentRoutes(env:Env,req:Request,path:string,input:Input,parent:s
       all(db,`SELECT r.*,e.name school FROM outreach r JOIN schools e ON e.id=r.school_id WHERE r.parent_id=? ORDER BY r.sent DESC`,parent),
       all(db,`SELECT s.request_id,s.active,COALESCE(v.title,'Doléance retirée') title FROM supports s JOIN requests r ON r.id=s.request_id LEFT JOIN versions v ON ${publicWhere('case')} AND ${publicVersion('case')} WHERE s.parent_id=?`,parent)
     ]);
+    const actions=await all(db,`SELECT a.request_id,a.type,a.organization,a.date,a.deadline,a.state,a.source,a.body
+      FROM actions a JOIN requests r ON r.id=a.request_id WHERE r.parent_id=? AND a.validated_at IS NOT NULL ORDER BY a.date DESC,a.rowid DESC`,parent);
     for(const item of cases) {
+      item.actions=actions.filter(action=>action.request_id===item.id);
       await privateStudentDetails(env,item);
       item.complements=await all(db,'SELECT body,created_at FROM complements WHERE request_id=? ORDER BY rowid',item.id);
     }
@@ -677,9 +680,21 @@ async function workspace(env:Env,req:Request,path:string,q:URLSearchParams,input
   const db=env.DB;
   if(req.method==='GET') {
     if(path==='/api/workspace/kpis') return json(await kpis(env,q,actor));
+    const contactPath=path.match(/^\/api\/workspace\/case\/([a-f0-9-]{36})\/contact$/);
+    if(contactPath) {
+      const record=lookup(await one(db,`SELECT p.contact FROM requests r JOIN schools e ON e.id=r.school_id
+        JOIN parents p ON p.id=r.parent_id AND p.active=1
+        WHERE r.id=? AND ${sharedWhere('case',actor.role)} AND ${granted('case','r.id',"'contact_phone'")}
+          AND EXISTS(SELECT 1 FROM versions v WHERE v.record_id=r.id AND v.kind='case' AND v.audience='shared'
+            AND v.validated_at IS NOT NULL AND v.withdrawn_at IS NULL)`,contactPath[1],account,now()));
+      const contact=record.contact?await unseal(env.CONTACT_KEY,record.contact):null;
+      must(typeof contact?.phone==='string'&&/^\+[1-9]\d{6,14}$/.test(contact.phone),'Numéro indisponible.',404);
+      return json({phone:contact.phone});
+    }
     if(path==='/api/workspace') {
       const results:Record<string,Row[]>={};
       for(const kind of kinds) results[kind]=await all(db,`SELECT r.id,r.school_id,v.title,v.body,v.details,e.name school,e.country,e.city,v.validated_at
+          ${kind==='case'?`,${granted('case','r.id',"'contact_phone'")} can_view_phone`:''}
         FROM ${tableFor(kind)} r JOIN schools e ON e.id=r.school_id JOIN versions v ON v.id=(
           SELECT x.id FROM versions x WHERE x.kind='${kind}' AND x.record_id=r.id AND x.audience='shared' AND x.validated_at IS NOT NULL AND x.withdrawn_at IS NULL ORDER BY x.rowid DESC LIMIT 1
         ) WHERE ${sharedWhere(kind,actor.role)} ${kind==='outreach'?' AND v.revision=r.revision':''} ORDER BY v.validated_at DESC LIMIT 150`,account,now());
@@ -742,7 +757,7 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
   if(req.method==='GET'&&path==='/api/admin/dashboard') {
     const data:Record<string,unknown>={settings:await settings(db)};
     for(const [key,query] of Object.entries({
-      cases:'SELECT * FROM requests ORDER BY created_at DESC LIMIT 100',
+      cases:'SELECT r.*,e.name school FROM requests r JOIN schools e ON e.id=r.school_id ORDER BY r.created_at DESC LIMIT 100',
       outreach:'SELECT * FROM outreach ORDER BY updated_at DESC LIMIT 100',
       parents:'SELECT id,contact,verified_at,active FROM parents ORDER BY created_at DESC LIMIT 100',
       support_queue:'SELECT * FROM support_queue ORDER BY created_at DESC LIMIT 100',
@@ -779,6 +794,17 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
       data[key]=rows;
     }
     return json(data);
+  }
+  const casePath=path.match(/^\/api\/admin\/case\/([a-f0-9-]{36})$/);
+  if(req.method==='GET'&&casePath) {
+    const id=casePath[1];
+    lookup(await one(db,'SELECT id FROM requests WHERE id=?',id));
+    const [versions,actions,consents]=await Promise.all([
+      all(db,"SELECT id,title,body,details,audience,approved_at,validated_at FROM versions WHERE kind='case' AND record_id=? AND withdrawn_at IS NULL ORDER BY rowid DESC",id),
+      all(db,'SELECT id,type,organization,date,deadline,state,source,body,validated_at FROM actions WHERE request_id=? ORDER BY date DESC,rowid DESC',id),
+      all(db,"SELECT audience FROM consents WHERE kind='case' AND record_id=? AND granted=1",id)
+    ]);
+    return json({versions,actions,consents});
   }
   if(req.method!=='POST') throw new Failure(404,'Route administrative inconnue.');
   const command=path.slice('/api/admin/'.length);

@@ -121,7 +121,7 @@ export function SchoolPicker({value,change}:{value:string;change:(id:string)=>vo
     </div>;
   }}</Load>;
 }
-export const emptyConsent=()=>({associations:[] as string[],allAssociations:false,press:false,elected:false,official:false,public:false,stats:false});
+export const emptyConsent=()=>({associations:[] as string[],allAssociations:false,sharePhone:false,press:false,elected:false,official:false,public:false,stats:false});
 export type Consent=ReturnType<typeof emptyConsent>;
 export function ConsentFields({school,value,change,stats=false}:{school:string;value:Consent;change:(c:Consent)=>void;stats?:boolean}) {
   const label=useConfig().associationLabel??'Associations de parents d’élèves';
@@ -140,6 +140,7 @@ export function ConsentFields({school,value,change,stats=false}:{school:string;v
     {stats&&school&&data.data&&!associations.length&&<p>Aucune association référencée. <a href="/correction">Suggérer un ajout</a>.</p>}
     {!stats&&value.associations.length>0&&<div><p>Partages individuels déjà autorisés : {value.associations.map(id=>associations.find(a=>a.id===id)?.name??'Association précédemment sélectionnée').join(', ')}.</p><button type="button" className="secondary" onClick={()=>change({...value,associations:[]})}>Retirer les partages individuels</button></div>}
     {Object.entries(identityCategories).map(([k,label])=><label className="check" key={k}><input type="checkbox" checked={value[k as 'press']} onChange={e=>change({...value,[k]:e.target.checked})}/>{label} vérifiés et habilités</label>)}
+    {!stats&&<label className="check"><input type="checkbox" checked={value.sharePhone} onChange={e=>change({...value,sharePhone:e.target.checked})}/>Autoriser les associations et observateurs que j’ai choisis à consulter mon numéro WhatsApp pour me recontacter en privé. Mon numéro ne sera jamais affiché sur la fiche publique.</label>}
     <label className="check"><input type="checkbox" checked={value.public} onChange={e=>change({...value,public:e.target.checked})}/>Proposer une version publique à approuver avant publication</label>
     {stats&&<label className="check"><input type="checkbox" checked={value.stats} onChange={e=>change({...value,stats:e.target.checked})}/>Contribuer aux statistiques publiques agrégées après contrôle</label>}
   </fieldset>;

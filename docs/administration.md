@@ -18,6 +18,10 @@ Pour un parent, le dépôt et le suivi passent par la connexion WhatsApp de la p
 
 ## Mettre une doléance en ligne
 
+Dans **Administration → Dossiers et files → File des doléances**, ouvrez la demande. La fiche regroupe **Vérifier la doléance**, **Diffusion** et **Avancement**. Après avoir préparé la version publique, le parent l’approuve depuis **Suivi parent**. Le bouton **Valider et publier cette version** apparaît quand le dossier est vérifié et la version approuvée. Dans **Avancement**, changez l’étape du suivi et ajoutez une réponse ou une action datée. Les actions validées apparaissent dans le suivi du parent et dans la chronologie d’une doléance publique.
+
+Le parent peut autoriser séparément la consultation de son numéro WhatsApp pour une doléance. Un représentant ou observateur déjà autorisé à consulter la version partagée peut alors demander d’afficher le numéro depuis l’espace privé. Chaque accès est contrôlé par le Worker. L’accord est révocable depuis le suivi et le numéro est absent des réponses publiques.
+
 L’équipe prépare une version expurgée destinée au public. Le parent l’approuve depuis son suivi. Après vérification du dossier, l’administration peut publier la version approuvée. Si le parent a aussi autorisé le partage avec l’association, un représentant muni d’un mandat actif pour cet établissement peut relire la version dans **Versions à relire et à publier**, puis choisir **Valider et publier**. Le nom de l’association apparaît alors sur la fiche publique et dans la liste des doléances.
 
 Depuis la fiche dans l’espace professionnel, le bouton **Soutenir au nom de…** rend publique la position de l’association mandatée. La validation de la publication et le soutien sont deux décisions distinctes. Les propositions avec commentaire continuent à passer par la modération.
@@ -53,7 +57,7 @@ Consultez le [README](../README.md#connexion-avec-whatsapp-authaction) pour les 
 
 Préparez une version partagée ou publique à partir de l’original. Relisez pour retirer les noms d’enfants, coordonnées et identifiants inutiles. Distinguez récit déclaré et faits contrôlés. Pour une version publique préparée par l’équipe, demandez son approbation au parent depuis son suivi. Chaque nouvelle version nécessite sa propre approbation. Une version partagée validée est visible uniquement selon les consentements actifs. Les états de suivi, de publication et de vérification sont indépendants.
 
-Pour les professionnels, créez un compte individuel, associez son numéro WhatsApp préalablement vérifié et attribuez-lui ses droits. Pour un observateur, vérifiez identité, organisme, fonction et pertinence par un canal indépendant. Consignez méthode et résultat, puis définissez catégorie, périmètre et échéance. Pour un représentant, activez le rattachement association–établissement avant le mandat. Une suspension ou un reset révoque les sessions. Les exports privés de masse sont désactivés.
+Pour les professionnels, créez un compte individuel et attribuez-lui ses droits. Pour un observateur, vérifiez identité, organisme, fonction et pertinence par un canal indépendant. Consignez méthode et résultat, puis définissez catégorie, périmètre et échéance. Pour un représentant, activez le rattachement association–établissement avant le mandat. Une suspension ou un reset révoque les sessions. Les exports privés de masse sont désactivés.
 
 ## Automatisation Meta optionnelle
 

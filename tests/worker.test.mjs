@@ -88,6 +88,21 @@ test('Consentements par catégorie, mandats, vérification préalable, retrait e
     assert.doesNotMatch(JSON.stringify(entry),/student|Enfant confidentiel/);
   }
   for(const role of ['other','elected','official']) assert.equal((await expect(bulk('/api/workspace',role))).case.length,0);
+  const contact='/api/workspace/case/'+record+'/contact';
+  await expect(bulk(contact,'association'),404);
+  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{sharePhone:true,associations:[association],press:true,public:true}));
+  for(const role of ['association','press']) {
+    assert.deepEqual(await expect(bulk(contact,role)),{phone:'+33612345678'});
+    const workspace=await expect(bulk('/api/workspace',role));
+    assert.equal(workspace.case[0].can_view_phone,1);
+    assert.doesNotMatch(JSON.stringify(workspace),/33612345678/);
+  }
+  await expect(bulk(contact,'elected'),404);
+  await expect(bulk(contact,'other'),404);
+  await expect(bulk(contact),403);
+  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{associations:[association],press:true,public:true}));
+  await expect(bulk(contact,'press'),404);
+
   await run('UPDATE mandates SET school_id=? WHERE account_id=?',other,otherRep);
   await expect(bulk('/api/parent/case/'+record+'/consent','parent',{allAssociations:true,associations:[association],press:true,public:true}));
   const broadlyShared=(await expect(bulk('/api/workspace','other'))).case[0];
@@ -146,6 +161,14 @@ test('Publication par version et positions sous mandat, soutiens concurrents et 
   const item=await expect(bulk('/api/cases/'+record));
   assert.equal(item.title,'Titre public');
   assert.equal(item.publication_association_name,'Association choisie');
+  await expect(bulk('/api/admin/action','admin',{request:record,type:'Réponse reçue',organization:'Établissement',date:'2026-01-01',state:'Reçue',body:'Une réponse a été transmise.'}));
+  const adminCase=await expect(bulk('/api/admin/case/'+record,'admin'));
+  assert.equal(adminCase.actions[0].type,'Réponse reçue');
+  await expect(bulk('/api/admin/case/'+record,'association'),403);
+  const parentCase=(await expect(bulk('/api/parent/dashboard','parent'))).cases.find(r=>r.id===record);
+  assert.equal(parentCase.actions[0].type,'Réponse reçue');
+  assert.equal((await expect(bulk('/api/cases/'+record))).actions[0].type,'Réponse reçue');
+
   assert.equal(item.positions.find(p=>p.id===association).stance,'not_contacted');
   assert.equal((await expect(bulk('/api/cases'))).items[0].publication_association_name,'Association choisie');
   await expect(bulk('/api/workspace/support','other',{request:record,association}),403);
