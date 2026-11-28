@@ -56,7 +56,7 @@ export function Thanks() {
       <img src="/ucpe-descartes.webp" alt=""/>
       <div>
         <h2>Merci, Yasmine</h2>
-        <p>Merci à Yasmine, de l’UCPE de l’école Paul-Cézanne, pour son aide.</p>
+        <p>Merci à Yasmine pour son aide et pour son engagement au sein de l’UCPE auprès des familles de l’école Paul-Cézanne et du lycée Descartes, tous deux à Rabat.</p>
         <AssociationWhatsApp invite={paulCezanneWhatsApp}/>
       </div>
     </article>
