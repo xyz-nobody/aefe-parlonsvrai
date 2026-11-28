@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { authAction,AuthActionError,hostedCallback,type AuthActionConfig } from './authaction';
-import { bytes,digest,equal,mac,now,password,phone,seal,token,totp,unseal } from './security';
+import { bytes,digest,equal,mac,normalizeContactKey,now,password,phone,seal,token,totp,unseal } from './security';
 import { granted,publicVersion,publicWhere,sharedWhere,tableFor } from './policy';
 import { calculate,type CohortRow } from './kpi';
 
@@ -363,12 +363,15 @@ async function finishHostedSignIn(env:Env,req:Request,url:URL,currentSession:str
   }
 }
 function hostedFailure(env:Env,target:string,error:unknown) {
-  const url=new URL(target,env.PUBLIC_ORIGIN);
   const reason=error instanceof AuthActionError
     ? (error.reason==='phone'?'phone':`${error.operation}-${error.reason}`)
     : error instanceof Failure
       ? (error.status===503?'config':[403,409].includes(error.status)?'access':'retry')
       : 'session';
+  return hostedError(env,target,reason);
+}
+function hostedError(env:Env,target:string,reason:string) {
+  const url=new URL(target,env.PUBLIC_ORIGIN);
   url.searchParams.set('wa_error',reason);
   return new Response(null,{status:303,headers:{Location:url.pathname+url.search,'Set-Cookie':hostedCookie(env,'',0)}});
 }
@@ -401,8 +404,11 @@ async function openHostedSession(env:Env,url:URL,provider:NonNullable<ReturnType
       'Ce numéro est associé à un dossier existant. Ouvrez d’abord votre lien personnel ou demandez à l’équipe de vous en transmettre un.',409);
     must(!actor||actor.id===previous?.id,'Le numéro ne correspond pas à votre session actuelle.',409);
     parent=previous?.id??id();
-    must(previous||/^[0-9a-f]{64}$/.test(env.CONTACT_KEY??''),'Chiffrement des coordonnées indisponible.',503);
-    const contact=previous?null:await seal(env.CONTACT_KEY,{first:identity.name??'',last:'',phone:identity.phoneNumber});
+    const contactKey=normalizeContactKey(env.CONTACT_KEY);
+    if(!previous&&!contactKey) {
+      return hostedError(env,attempt.return_to,env.CONTACT_KEY?.trim()?'contact-key-format':'contact-key-missing');
+    }
+    const contact=contactKey&&!previous?await seal(contactKey,{first:identity.name??'',last:'',phone:identity.phoneNumber}):null;
     try {
       await db.batch([
         ...(!previous?[put(db,'INSERT INTO parents(id,phone_index,contact) VALUES(?,?,?)',parent,phoneIndex,contact)]:[]),

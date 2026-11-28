@@ -38,7 +38,7 @@ before(async()=>{
   const bundle=await build({entryPoints:['worker/index.ts'],bundle:true,format:'esm',platform:'browser',write:false});
   mf=new Miniflare(convertV4MiniflareOptions({
     modules:[{type:'ESModule',path:'index.mjs',contents:bundle.outputFiles[0].text}],compatibilityDate:'2026-11-27',d1Databases:['DB'],
-    bindings:{APP_ENV:'production',PUBLIC_ORIGIN:origin,CONTACT_KEY:'9'.repeat(64),PHONE_INDEX_KEY:'8'.repeat(64),
+    bindings:{APP_ENV:'production',PUBLIC_ORIGIN:origin,CONTACT_KEY:' '+ 'A'.repeat(64)+'\n',PHONE_INDEX_KEY:'8'.repeat(64),
       AUTHACTION_DOMAIN:'test.eu.authaction.com',AUTHACTION_CLIENT_ID:'spa-client',AUTHACTION_WHATSAPP_ONLY:'true'},
     outboundService:async req=>{
       const u=new URL(req.url);

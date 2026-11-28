@@ -5,6 +5,8 @@ function callbackMessage(reason:string|null) {
   switch(reason) {
     case 'phone': return 'AuthAction n’a pas transmis de numéro vérifié. Référence : WA-IDENTITY-TELEPHONE.';
     case 'config': return 'La configuration du Worker est incomplète. Référence : WA-CONFIG.';
+    case 'contact-key-missing': return 'La clé de chiffrement manque sur le Worker. Référence : WA-CONTACT-KEY-MISSING.';
+    case 'contact-key-format': return 'Le Worker attend une clé de chiffrement de 64 caractères hexadécimaux. Référence : WA-CONTACT-KEY-FORMAT.';
     case 'session': return 'Le site n’a pas pu ouvrir la session. Référence : WA-SESSION.';
     case 'access': return 'Ce compte ne peut pas ouvrir cet espace. Si vous rattachez un ancien suivi, ouvrez d’abord votre lien personnel.';
     case 'retry': return 'La connexion a expiré, a été annulée ou a déjà été utilisée. Réessayez.';

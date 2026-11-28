@@ -21,16 +21,24 @@ export function phone(input: string) {
   if (!p?.isValid() || p.ext) throw new Error('Numéro WhatsApp international invalide.');
   return p.number;
 }
+export function normalizeContactKey(key: string | undefined) {
+  const normalized=key?.trim().toLowerCase();
+  return normalized && /^[a-f0-9]{64}$/.test(normalized) ? normalized : null;
+}
+async function contactCipher(key:string,usage:'encrypt'|'decrypt') {
+  const normalized=normalizeContactKey(key);
+  if(!normalized) throw new Error('Chiffrement indisponible.');
+  return crypto.subtle.importKey('raw',decode(normalized),'AES-GCM',false,[usage]);
+}
 export async function seal(key: string, value: unknown) {
-  if (!/^[a-f0-9]{64}$/.test(key)) throw new Error('Chiffrement indisponible.');
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const k = await crypto.subtle.importKey('raw',decode(key),'AES-GCM',false,['encrypt']);
+  const k = await contactCipher(key,'encrypt');
   return hex(iv)+'.'+hex(await crypto.subtle.encrypt({ name:'AES-GCM',iv },k,bytes(JSON.stringify(value))));
 }
 const decode = (value:string) => Uint8Array.from(value.match(/../g) ?? [],part => parseInt(part,16));
 export async function unseal(key: string,value: string) {
   const [iv,data] = value.split('.');
-  const k = await crypto.subtle.importKey('raw',decode(key),'AES-GCM',false,['decrypt']);
+  const k = await contactCipher(key,'decrypt');
   return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(iv)},k,decode(data))));
 }
 export async function password(value: string, salt = token()) {
