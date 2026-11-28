@@ -1,46 +1,37 @@
 import { z } from 'zod';
+import { createRemoteJWKSet,jwtVerify } from 'jose';
+import { bytes,digest } from './security';
 
 export interface AuthActionConfig {
   AUTHACTION_DOMAIN?: string;
-  AUTHACTION_APPLICATION_ID?: string;
-  AUTHACTION_M2M_CLIENT_ID?: string;
-  AUTHACTION_M2M_CLIENT_SECRET?: string;
+  AUTHACTION_CLIENT_ID?: string;
+  AUTHACTION_WHATSAPP_ONLY?: string;
 }
 
-const transactionSchema=z.object({
-  transactionId:z.string().regex(/^[A-Za-z0-9_-]{16,128}$/),
-  webUrl:z.url().refine(value=>{
-    const url=new URL(value);
-    return url.origin==='https://wa.me' && !url.username && !url.password && /^\/\d+$/.test(url.pathname);
-  }),
-  expiresAt:z.iso.datetime({offset:true})
-});
-const statusSchema=z.discriminatedUnion('status',[
-  z.object({status:z.literal('pending')}),
-  z.object({status:z.literal('expired')}),
-  z.object({status:z.literal('verified'),nonce:z.string().min(1).max(512)})
-]);
-const identitySchema=z.object({
-  userId:z.string().min(1).max(200),phoneNumber:z.string().regex(/^\+[1-9]\d{6,14}$/),
-  name:z.string().max(200).optional(),verified:z.literal(true)
-});
-
-type Operation = 'M2M' | 'transaction' | 'status' | 'verify';
+export const hostedCallback='/api/auth/whatsapp/callback';
 
 export class AuthActionError extends Error {
-  constructor(readonly operation:Operation,readonly reason:number|'network'|'format') {
+  constructor(readonly operation:'token'|'identity',readonly reason:number|'network'|'format'|'phone') {
     super('AuthAction indisponible.');
   }
 }
 
+const profile=z.object({
+  sub:z.string().min(1).max(200),
+  name:z.string().max(200).optional(),
+  phone_number:z.string().optional(),
+  phone_number_verified:z.boolean().optional()
+});
+
 export function authAction(config:AuthActionConfig) {
   const domain=config.AUTHACTION_DOMAIN?.trim().toLowerCase();
-  const application=config.AUTHACTION_APPLICATION_ID;
+  const clientId=config.AUTHACTION_CLIENT_ID?.trim();
   if(!domain || !/^[a-z0-9-]+\.[a-z0-9-]+\.authaction\.com$/.test(domain) ||
-    !application || !/^[A-Za-z0-9_-]{1,128}$/.test(application) ||
-    !config.AUTHACTION_M2M_CLIENT_ID || !config.AUTHACTION_M2M_CLIENT_SECRET) return null;
+    !clientId || !/^[A-Za-z0-9_-]{1,128}$/.test(clientId)) return null;
   const origin='https://'+domain;
-  async function request<T>(operation:Operation,path:string,schema:z.ZodType<T>,init?:RequestInit):Promise<T> {
+  const jwks=createRemoteJWKSet(new URL('/.well-known/jwks.json',origin),{timeoutDuration:8000});
+
+  async function request<T>(operation:'token'|'identity',path:string,schema:z.ZodType<T>,init:RequestInit):Promise<T> {
     let response:Response;
     try {
       response=await fetch(origin+path,{...init,redirect:'manual',signal:AbortSignal.timeout(8000)});
@@ -54,23 +45,46 @@ export function authAction(config:AuthActionConfig) {
       throw new AuthActionError(operation,'format');
     }
   }
-  async function authorized<T>(operation:'transaction'|'verify',schema:z.ZodType<T>,body?:unknown) {
-    const credentials=await request('M2M','/oauth2/m2m/token',z.object({access_token:z.string().min(1)}),{
-      method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({
-        client_id:config.AUTHACTION_M2M_CLIENT_ID,client_secret:config.AUTHACTION_M2M_CLIENT_SECRET,
-        audience:origin,grant_type:'client_credentials'
-      })
-    });
-    return request(operation,`/api/v1/whatsapp/${application}/${operation}`,schema,{
-      method:'POST',headers:{Authorization:'Bearer '+credentials.access_token,'Content-Type':'application/json'},
-      body:body===undefined?undefined:JSON.stringify(body)
-    });
-  }
+
   return {
     domain,
-    start:()=>authorized('transaction',transactionSchema),
-    status:(id:string)=>request('status',`/api/v1/whatsapp-public/${application}/transaction/${encodeURIComponent(id)}/status`,statusSchema),
-    verify:(nonce:string)=>authorized('verify',identitySchema,{nonce})
+    async authorize(redirect:string,state:string,verifier:string) {
+      const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes(verifier)));
+      const challenge=btoa(String.fromCharCode(...hash)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+      const params=new URLSearchParams({
+        client_id:clientId, redirect_uri:redirect, response_type:'code',
+        scope:'openid profile', state, nonce:await digest('oidc:'+state), code_challenge:challenge, code_challenge_method:'S256',
+        ui_locales:'fr', prompt:'login'
+      });
+      return origin+'/oauth2/authorize?'+params;
+    },
+    async identity(redirect:string,code:string,verifier:string,state:string) {
+      const grant=await request('token','/oauth2/token',z.object({access_token:z.string().min(1),id_token:z.string().min(1)}),{
+        method:'POST',body:new URLSearchParams({
+          grant_type:'authorization_code',client_id:clientId,redirect_uri:redirect,code,code_verifier:verifier
+        })
+      });
+      let claims;
+      try {
+        ({payload:claims}=await jwtVerify(grant.id_token,jwks,{
+          issuer:origin+'/',audience:clientId,algorithms:['RS256'],requiredClaims:['sub','exp','iat','nonce'],maxTokenAge:600
+        }));
+        if(claims.nonce!==await digest('oidc:'+state) ||
+          (claims.azp!==undefined&&claims.azp!==clientId) ||
+          (Array.isArray(claims.aud)&&claims.aud.length>1&&claims.azp!==clientId)) throw new Error();
+      } catch {
+        throw new AuthActionError('identity','format');
+      }
+      const data=await request('identity','/oauth2/user',profile,{
+        headers:{Authorization:'Bearer '+grant.access_token}
+      });
+      if(data.sub!==claims.sub) throw new AuthActionError('identity','format');
+      // AuthAction documents E.164 usernames for WhatsApp identities. This fallback
+      // requires a tenant where WhatsApp alone provisions and authenticates users.
+      const number=data.phone_number_verified===true ? data.phone_number :
+        config.AUTHACTION_WHATSAPP_ONLY==='true'&&typeof claims.username==='string'?claims.username:undefined;
+      if(!number||!/^\+[1-9]\d{6,14}$/.test(number)) throw new AuthActionError('identity','phone');
+      return {userId:data.sub,phoneNumber:number,name:data.name};
+    }
   };
 }

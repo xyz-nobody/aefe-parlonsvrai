@@ -99,20 +99,22 @@ Cloudflare Workers Static Assets appelle le Worker en premier. Les routes `/api/
 
 ## Connexion avec WhatsApp (AuthAction)
 
-Le mode production exige AuthAction pour déposer, soutenir et ouvrir le suivi personnel, ainsi que pour ouvrir l’espace des représentants d’associations et des observateurs. Le compte d’administration conserve son mot de passe et son TOTP. Configurez la connexion WhatsApp de l’application SPA dans AuthAction. Le Worker utilise les identifiants d’une application M2M autorisée pour la Management API.
+Le mode production exige AuthAction pour déposer, soutenir et ouvrir le suivi personnel, ainsi que pour ouvrir l’espace des représentants d’associations et des observateurs. Le compte d’administration conserve son mot de passe et son TOTP. Configurez la connexion WhatsApp de l’application SPA dans AuthAction. Le Worker redirige vers la connexion hébergée AuthAction et échange le code de retour avec PKCE.
 
 | Nom du paramètre Worker | Valeur |
 | --- | --- |
 | `AUTHACTION_DOMAIN` | Domaine de ton tenant, au format `mon-tenant.eu.authaction.com`, sans protocole ni barre oblique |
-| `AUTHACTION_APPLICATION_ID` | Identifiant figurant dans le chemin `/api/v1/whatsapp/<APPLICATION_ID>/transaction` de l’exemple serveur dans l’onglet Quickstart de la connexion WhatsApp |
-| `AUTHACTION_M2M_CLIENT_ID` | Client ID de l’application M2M |
-| `AUTHACTION_M2M_CLIENT_SECRET` | Client Secret M2M, stocké dans un secret Worker |
+| `AUTHACTION_CLIENT_ID` | Client ID de l’application SPA React dans AuthAction |
 
-Configurez les trois valeurs non sensibles dans `[vars]` dans `wrangler.toml`, ou ajoutez-les avec `npx wrangler secret put NOM` pour les conserver comme bindings de déploiement. Stockez la valeur sensible avec `npx wrangler secret put AUTHACTION_M2M_CLIENT_SECRET`. Pour les essais locaux, `.dev.vars` contient les quatre valeurs. La connexion WhatsApp fonctionne sans Turnstile. Configurez Turnstile pour la connexion administrateur. Appliquez la migration D1 avant le déploiement du code.
+Dans AuthAction, activez la connexion WhatsApp pour cette application et ajoutez exactement `https://aefe-parlonsvrai.org/api/auth/whatsapp/callback` dans **Allowed Callback URLs**. Pour les essais locaux, ajoutez séparément `http://localhost:8787/api/auth/whatsapp/callback` à l’application de test et renseignez `.dev.vars`. Utilisez `npx wrangler secret put AUTHACTION_CLIENT_ID` pour configurer le Worker. Appliquez `npx wrangler d1 migrations apply DB --remote` avant de déployer. Le parcours WhatsApp fonctionne sans Turnstile. Configurez Turnstile pour la connexion administrateur.
+
+Le Worker contrôle la signature du jeton OpenID, son émetteur, son audience, sa durée et son nonce. Le tenant de production annonce les scopes `openid` et `profile` ainsi que la revendication `username`. AuthAction documente un nom d’utilisateur égal au numéro international pour les identités WhatsApp.
+
+Avant d’activer `AUTHACTION_WHATSAPP_ONLY=true`, vérifiez que le tenant est dédié à WhatsApp : désactivez les autres connexions, y compris sur l’application SPA, et n’y provisionnez aucun compte avec un nom d’utilisateur téléphonique par un autre canal. Sur ce tenant dédié, le Worker peut utiliser le `username` signé. Sans ce réglage, seul un numéro marqué vérifié par UserInfo est accepté. Un essai réel doit confirmer la valeur renvoyée par le tenant. La référence `WA-IDENTITY-TELEPHONE` indique que le Worker n’a pas pu établir ce numéro.
 
 Pour un nouveau parent, WhatsApp suffit à ouvrir son espace personnel. Un soutien devient public après validation de son lien avec le réseau. Pour une fiche parent existante déjà vérifiée, ouvrez d’abord l’ancien lien personnel et terminez la connexion WhatsApp dans le même navigateur pour rattacher l’accès. Pour les représentants et les observateurs, l’équipe associe le numéro préalablement vérifié au compte depuis **Autoriser ou retirer un numéro WhatsApp** dans l’administration. Les mandats, périmètres et consentements restent gérés dans D1.
 
-[Guide AuthAction côté serveur](https://docs.authaction.com/whatsapp-login/02-backend/) · [Secrets du Worker](https://developers.cloudflare.com/workers/configuration/secrets/)
+[Connexion WhatsApp hébergée](https://docs.authaction.com/whatsapp-login/) · [AuthAction PKCE](https://docs.authaction.com/authentication/02-pkce/) · [Secrets du Worker](https://developers.cloudflare.com/workers/configuration/secrets/)
 
 ## Guides
 

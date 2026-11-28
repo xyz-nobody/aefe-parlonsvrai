@@ -4,48 +4,63 @@ import {createHash,randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {build} from 'esbuild';
+import {exportJWK,generateKeyPair,SignJWT} from 'jose';
 
 const origin='https://aefe-parlonsvrai.org';
 const school=randomUUID(), admin=randomUUID(), account=randomUUID();
 const adminCookie='__Host-aefe='+'a'.repeat(64);
 const hash=s=>createHash('sha256').update(s).digest('hex');
-let mf,db,transactions=0,providerChecks=0,ready=false,session;
-let rejectToken=0;
+let mf,db,providerChecks=0,session;
+let verifiedPhone=true;
+let nonce,username;
 const run=(sql,...args)=>db.prepare(sql).bind(...args).run();
 const one=(sql,...args)=>db.prepare(sql).bind(...args).first();
 
 async function request(path,body,cookie) {
   const headers={...(body!==undefined?{Origin:origin,'Content-Type':'application/json'}:{}),...(cookie?{Cookie:cookie}:{})};
-  const res=await mf.dispatchFetch(origin+'/api'+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body)});
-  return {status:res.status,headers:res.headers,json:await res.json()};
+  const res=await mf.dispatchFetch(origin+'/api'+path,{redirect:'manual',method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body)});
+  const json=res.headers.get('Content-Type')?.includes('application/json')?await res.json():null;
+  return {status:res.status,headers:res.headers,json};
 }
 const cookie=(response,name)=>response.headers.getSetCookie().find(c=>c.startsWith(name+'='))?.split(';')[0];
-const start=(purpose='parent')=>request('/auth/whatsapp/start',{purpose});
-const finish=c=>request('/auth/whatsapp/finish',{},c);
+const callback='/auth/whatsapp/callback';
+const start=(purpose='parent',returnTo)=>request('/auth/whatsapp/start',{purpose,returnTo});
+const finish=(attempt,override={})=>{
+  const authorization=new URL(attempt.json.authorizationUrl);
+  nonce=override.nonce??authorization.searchParams.get('nonce');
+  const state=override.state??authorization.searchParams.get('state');
+  const browser=override.cookie??cookie(attempt,'__Host-aefe-whatsapp-oauth');
+  return request(callback+'?'+new URLSearchParams({state,code:'mock-code'}),undefined,browser);
+};
 before(async()=>{
+  const {publicKey,privateKey}=await generateKeyPair('RS256');
+  const jwk={...await exportJWK(publicKey),kid:'test-key',alg:'RS256'};
   const bundle=await build({entryPoints:['worker/index.ts'],bundle:true,format:'esm',platform:'browser',write:false});
   mf=new Miniflare(convertV4MiniflareOptions({
     modules:[{type:'ESModule',path:'index.mjs',contents:bundle.outputFiles[0].text}],compatibilityDate:'2026-11-27',d1Databases:['DB'],
     bindings:{APP_ENV:'production',PUBLIC_ORIGIN:origin,CONTACT_KEY:'9'.repeat(64),PHONE_INDEX_KEY:'8'.repeat(64),
-      AUTHACTION_DOMAIN:'test.eu.authaction.com',AUTHACTION_APPLICATION_ID:'app',AUTHACTION_M2M_CLIENT_ID:'worker',AUTHACTION_M2M_CLIENT_SECRET:'mock-only'},
+      AUTHACTION_DOMAIN:'test.eu.authaction.com',AUTHACTION_CLIENT_ID:'spa-client',AUTHACTION_WHATSAPP_ONLY:'true'},
     outboundService:async req=>{
       const u=new URL(req.url);
       assert.equal(u.origin,'https://test.eu.authaction.com');
-      if(u.pathname==='/oauth2/m2m/token') {
-        assert.equal((await req.json()).client_secret,'mock-only');
-        if(rejectToken) return Response.json({detail:'private upstream detail'},{status:rejectToken});
-        return Response.json({access_token:'mock-token'});
-      }
-      if(u.pathname.endsWith('/app/transaction')) {
-        assert.equal(req.headers.get('Authorization'),'Bearer mock-token');
-        return Response.json({transactionId:`transaction-id-test-${++transactions}`,webUrl:'https://wa.me/33123456789?text=test',
-          expiresAt:new Date(Date.now()+300000).toISOString()});
-      }
-      if(u.pathname.endsWith('/status')) {
+      if(u.pathname==='/oauth2/token') {
         providerChecks++;
-        return Response.json(ready?{status:'verified',nonce:'mock-nonce'}:{status:'pending'});
+        const form=new URLSearchParams(await req.text());
+        assert.equal(form.get('client_id'),'spa-client');
+        assert.equal(form.get('grant_type'),'authorization_code');
+        assert.equal(form.get('redirect_uri'),origin+'/api'+callback);
+        assert.equal(form.get('code'),'mock-code');
+        assert.match(form.get('code_verifier'),/^[a-f0-9]{64}$/);
+        assert.equal(form.has('client_secret'),false);
+        const idToken=await new SignJWT({nonce,username}).setProtectedHeader({alg:'RS256',kid:'test-key'})
+          .setIssuer(u.origin+'/').setAudience('spa-client').setSubject('verified-user').setIssuedAt().setExpirationTime('5m').sign(privateKey);
+        return Response.json({access_token:'mock-token',id_token:idToken});
       }
-      if(u.pathname.endsWith('/verify')) return Response.json({userId:'verified-user',phoneNumber:'+33698765432',verified:true});
+      if(u.pathname==='/.well-known/jwks.json') return Response.json({keys:[jwk]});
+      if(u.pathname==='/oauth2/user') {
+        assert.equal(req.headers.get('Authorization'),'Bearer mock-token');
+        return Response.json({sub:'verified-user',phone_number:'+33698765432',phone_number_verified:verifiedPhone});
+      }
       return new Response(null,{status:404});
     }
   }));
@@ -57,17 +72,23 @@ before(async()=>{
 });
 after(async()=>{await mf?.dispose();});
 
-test('Un refus M2M fournit une référence sans exposer la réponse du prestataire',async()=>{
-  rejectToken=403;
+test('Le retour hébergé refuse un numéro sans confirmation et conserve la destination',async()=>{
+  verifiedPhone=false;
   try {
-    const response=await start();
-    assert.equal(response.status,502);
-    assert.match(response.json.error,/AuthAction Management API.*WA-M2M-403/);
-    assert.doesNotMatch(response.json.error,/private upstream detail/);
-    assert.equal(transactions,0);
+    const dossier=randomUUID();
+    const response=await finish(await start('parent','/soutenir?dossier='+dossier));
+    assert.equal(response.status,303);
+    assert.equal(response.headers.get('Location'),'/soutenir?dossier='+dossier+'&wa_error=phone');
+    assert.equal(cookie(response,'__Host-aefe'),undefined);
   } finally {
-    rejectToken=0;
+    verifiedPhone=true;
   }
+});
+
+test('Le retour hébergé refuse un jeton signé avec un nonce différent',async()=>{
+  const response=await finish(await start(),{nonce:'wrong-nonce'});
+  assert.equal(response.headers.get('Location'),'/suivi?wa_error=provider');
+  assert.equal(cookie(response,'__Host-aefe'),undefined);
 });
 
 test('Le dépôt exige WhatsApp sans captcha en production et la session donne accès au suivi',async()=>{
@@ -75,17 +96,21 @@ test('Le dépôt exige WhatsApp sans captcha en production et la session donne a
   assert.equal((await request('/submit',body)).status,401);
   const attempt=await start();
   assert.equal(attempt.status,200,JSON.stringify(attempt.json));
-  assert.deepEqual(Object.keys(attempt.json).sort(),['expiresAt','webUrl']);
-  assert.equal((await finish()).status,401);
-  assert.equal(providerChecks,0);
-  const browser=cookie(attempt,'__Host-aefe-whatsapp');
-  assert.equal((await finish(browser)).json.status,'pending');
-  ready=true;
-  const verified=await finish(browser);
-  assert.equal(verified.status,200,JSON.stringify(verified.json));
+  const authorization=new URL(attempt.json.authorizationUrl);
+  assert.equal(authorization.origin,'https://test.eu.authaction.com');
+  assert.equal(authorization.pathname,'/oauth2/authorize');
+  assert.equal(authorization.searchParams.get('code_challenge_method'),'S256');
+  assert.match(authorization.searchParams.get('code_challenge'),/^[A-Za-z0-9_-]{43}$/);
+  assert.match(attempt.headers.getSetCookie()[0],/HttpOnly; SameSite=Lax/);
+  const previousChecks=providerChecks;
+  assert.equal((await finish(attempt,{state:'f'.repeat(64)})).headers.get('Location'),'/suivi?wa_error=retry');
+  assert.equal(providerChecks,previousChecks);
+  const verified=await finish(attempt);
+  assert.equal(verified.status,303);
+  assert.equal(verified.headers.get('Location'),'/suivi');
   session=cookie(verified,'__Host-aefe');
   assert.ok(session);
-  assert.equal((await finish(browser)).status,401);
+  assert.equal((await finish(attempt)).headers.get('Location'),'/suivi?wa_error=retry');
   const me=(await request('/session',undefined,session)).json;
   assert.equal(me.role,'parent');assert.equal(me.whatsapp,true);assert.equal(me.verified,false);
   assert.equal((await request('/submit',body,session)).status,201);
@@ -97,18 +122,22 @@ test('Le dépôt exige WhatsApp sans captcha en production et la session donne a
 });
 
 test('Un accès professionnel exige une autorisation et sa révocation ferme les sessions',async()=>{
+  verifiedPhone=false;
+  username='+33698765432';
   const unbound=await start('professional');
-  assert.equal((await finish(cookie(unbound,'__Host-aefe-whatsapp'))).status,403);
+  assert.equal((await finish(unbound)).headers.get('Location'),'/connexion?wa_error=access');
   assert.equal((await request('/admin/account-whatsapp',{id:account,phone:'+33698765432'},adminCookie)).status,200);
   const allowed=await start('professional');
-  const authenticated=await finish(cookie(allowed,'__Host-aefe-whatsapp'));
-  assert.equal(authenticated.status,200,JSON.stringify(authenticated.json));
+  const authenticated=await finish(allowed);
+  assert.equal(authenticated.headers.get('Location'),'/connexion');
   const professional=cookie(authenticated,'__Host-aefe');
   assert.equal((await request('/workspace',undefined,professional)).status,200);
   assert.equal((await request('/workspace/position',{},professional)).status,403);
   assert.equal((await request('/admin/account-whatsapp',{id:account,phone:''},adminCookie)).status,200);
   assert.equal((await request('/workspace',undefined,professional)).status,403);
   assert.equal((await request('/session',undefined,session)).json.role,'parent');
+  verifiedPhone=true;
+  username=undefined;
 });
 
 test('Un soutien WhatsApp reste en attente et peut être retiré avant comptabilisation',async()=>{

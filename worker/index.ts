@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { authAction,AuthActionError,type AuthActionConfig } from './authaction';
+import { authAction,AuthActionError,hostedCallback,type AuthActionConfig } from './authaction';
 import { bytes,digest,equal,mac,now,password,phone,seal,token,totp,unseal } from './security';
 import { granted,publicVersion,publicWhere,sharedWhere,tableFor } from './policy';
 import { calculate,type CohortRow } from './kpi';
@@ -152,6 +152,13 @@ async function kpis(env:Env,q:URLSearchParams,a:Actor=null) {
   return {date,threshold,minimum,filters,masked:result.length>0&&result.length<minimum,metrics:result.length>0&&result.length<minimum?null:metrics};
 }
 
+async function actorForSession(db:D1Database,sessionHash:string|null):Promise<Actor> {
+  if(!sessionHash) return null;
+  const s=await one(db,`SELECT p.id parent,p.verified_at,s.auth_method,a.id account,a.role,a.temporary
+      FROM sessions s LEFT JOIN parents p ON p.id=s.parent_id AND p.active=1 AND (p.verified_at IS NOT NULL OR s.auth_method='whatsapp')
+      LEFT JOIN accounts a ON a.id=s.account_id AND a.active=1 WHERE s.hash=? AND s.expires>?`,sessionHash,now());
+  return s?.parent ? {id:s.parent,role:'parent',temporary:0,whatsapp:s.auth_method==='whatsapp',verified:!!s.verified_at} : s?.account ? {id:s.account,role:s.role,temporary:s.temporary,whatsapp:s.auth_method==='whatsapp'} : null;
+}
 async function api(req:Request,env:Env,path:string,urlObject:URL):Promise<Response> {
   const db=env.DB, q=urlObject.searchParams;
   const method=req.method;
@@ -169,13 +176,7 @@ async function api(req:Request,env:Env,path:string,urlObject:URL):Promise<Respon
   };
   const sessionSecret=req.headers.get('Cookie')?.split(/; */).find(x=>x.startsWith(cookieName(env)+'='))?.split('=')[1];
   const sessionHash=sessionSecret && /^[0-9a-f]{64}$/.test(sessionSecret)?await digest(sessionSecret):null;
-  const getActor=async ():Promise<Actor> => {
-    if(!sessionHash) return null;
-    const s=await one(db,`SELECT p.id parent,p.verified_at,s.auth_method,a.id account,a.role,a.temporary
-      FROM sessions s LEFT JOIN parents p ON p.id=s.parent_id AND p.active=1 AND (p.verified_at IS NOT NULL OR s.auth_method='whatsapp')
-      LEFT JOIN accounts a ON a.id=s.account_id AND a.active=1 WHERE s.hash=? AND s.expires>?`,sessionHash,now());
-    return s?.parent ? {id:s.parent,role:'parent',temporary:0,whatsapp:s.auth_method==='whatsapp',verified:!!s.verified_at} : s?.account ? {id:s.account,role:s.role,temporary:s.temporary,whatsapp:s.auth_method==='whatsapp'} : null;
-  };
+  const getActor=()=>actorForSession(db,sessionHash);
   if(method==='GET'&&path==='/api/config') {
     const s=await settings(db);
     const summary=await one(db,`SELECT COUNT(*) schools,COUNT(DISTINCT country) countries,MAX(imported_at) imported_at,SUM(status<>'unknown') statuses FROM schools WHERE active=1`);
@@ -275,9 +276,10 @@ async function api(req:Request,env:Env,path:string,urlObject:URL):Promise<Respon
     return json({ok:true},200,{'Set-Cookie':cookie(env,secret,age)});
   }
   const actor=await getActor();
-  if(method==='POST'&&(path==='/api/auth/whatsapp/start'||path==='/api/auth/whatsapp/finish')) {
-    return whatsappAuthentication(env,req,path,input,actor,sessionHash);
+  if(method==='POST'&&path==='/api/auth/whatsapp/start') {
+    return startHostedSignIn(env,req,input,actor,sessionHash);
   }
+  if(method==='GET'&&path===hostedCallback) return finishHostedSignIn(env,req,urlObject,sessionHash);
   if(method==='POST'&&path==='/api/password') {
     must(actor && actor.role!=='parent');
     const b=await input(z.object({current:clean(200),next:z.string().min(15).max(200)}));
@@ -311,44 +313,68 @@ async function casePositions(db:D1Database,record:string,school:string) {
     WHERE a.school_id=? AND p.active=1 AND a.active=1 ORDER BY p.name`,record,school);
 }
 const requiresWhatsApp=(env:Env)=>env.APP_ENV!=='local'||!!authAction(env);
-async function whatsappAuthentication(env:Env,req:Request,path:string,input:Input,actor:Actor,sessionHash:string|null) {
+const hostedCookieName=(env:Env)=>env.APP_ENV==='local'?'aefe_whatsapp_oauth':'__Host-aefe-whatsapp-oauth';
+const hostedCookie=(env:Env,value:string,age:number)=>cookie(env,value,age,hostedCookieName(env)).replace('SameSite=Strict','SameSite=Lax');
+async function startHostedSignIn(env:Env,req:Request,input:Input,actor:Actor,sessionHash:string|null) {
   const provider=authAction(env);
   must(provider,'La connexion WhatsApp n’est pas encore configurée.',503);
   must(actor?.role!=='admin','Déconnectez-vous de l’administration pour continuer.',403);
-  const db=env.DB;
-  const name=env.APP_ENV==='local'?'aefe_whatsapp':'__Host-aefe-whatsapp';
-  if(path.endsWith('/start')) {
-    const {purpose}=await input(z.object({purpose:z.enum(['parent','professional']).default('parent')}));
-    await throttle(db,env,req,path,8,60);
-    const start=await provider.start();
-    const secret=token(), expiry=Math.min(now()+600,Math.floor(Date.parse(start.expiresAt)/1000));
-    must(expiry>now(),'La connexion WhatsApp a expiré.',409);
-    try {
-      await run(db,'INSERT INTO whatsapp_signins(browser_hash,transaction_id,expires,purpose) VALUES(?,?,?,?)',
-        await digest(secret),start.transactionId,expiry,purpose);
-    } catch {
-      throw new Failure(503,'Impossible d’enregistrer la connexion WhatsApp. Référence : WA-D1.');
-    }
-    return json({webUrl:start.webUrl,expiresAt:expiry*1000},200,{'Set-Cookie':cookie(env,secret,expiry-now(),name)});
+  const {purpose,returnTo}=await input(z.object({
+    purpose:z.enum(['parent','professional']).default('parent'),
+    returnTo:z.string().max(300).optional()
+  }));
+  await throttle(env.DB,env,req,'whatsapp-hosted-start',8,60);
+  const browser=token(), state=token(), verifier=token(), age=600;
+  const target=purpose==='professional'?'/connexion':
+    returnTo && /^\/(?:deposer|soutenir)(?:\?dossier=[a-f0-9-]{36})?$/.test(returnTo)?returnTo:'/suivi';
+  try {
+    await run(env.DB,`INSERT INTO whatsapp_hosted_signins(browser_hash,state_hash,verifier,expires,purpose,return_to,session_hash)
+      VALUES(?,?,?,?,?,?,?)`,await digest(browser),await digest(state),verifier,now()+age,purpose,target,sessionHash);
+  } catch {
+    throw new Failure(503,'Impossible d’enregistrer la connexion WhatsApp. Référence : WA-D1.');
   }
-  await throttle(db,env,req,path,320);
-  const browser=req.headers.get('Cookie')?.split(/; */).find(value=>value.startsWith(name+'='))?.slice(name.length+1)??'';
-  must(/^[a-f0-9]{64}$/.test(browser),'Démarrez une connexion WhatsApp sur cet appareil.',401);
-  const hash=await digest(browser);
-  const attempt=await one(db,'SELECT transaction_id,purpose FROM whatsapp_signins WHERE browser_hash=? AND expires>?',hash,now());
-  must(attempt,'Connexion WhatsApp expirée. Relancez-la.',401);
-  const status=await provider.status(attempt.transaction_id);
-  if(status.status==='pending') return json({status:'pending'});
-  must(status.status==='verified','Connexion WhatsApp expirée. Relancez-la.',401);
-  const claim=await run(db,'DELETE FROM whatsapp_signins WHERE browser_hash=? AND expires>?',hash,now());
-  must(claim.meta.changes===1,'Connexion déjà utilisée. Relancez-la.',409);
-  const identity=await provider.verify(status.nonce);
+  const authorizationUrl=await provider.authorize(env.PUBLIC_ORIGIN+hostedCallback,state,verifier);
+  return json({authorizationUrl},200,{'Set-Cookie':hostedCookie(env,browser,age)});
+}
+async function finishHostedSignIn(env:Env,req:Request,url:URL,currentSession:string|null) {
+  const provider=authAction(env);
+  must(provider,'La connexion WhatsApp n’est pas encore configurée.',503);
+  const browser=req.headers.get('Cookie')?.split(/; */).find(value=>value.startsWith(hostedCookieName(env)+'='))?.split('=')[1]??'';
+  const state=url.searchParams.get('state')??'';
+  must(url.origin===env.PUBLIC_ORIGIN&&/^[a-f0-9]{64}$/.test(browser)&&/^[a-f0-9]{64}$/.test(state),
+    'La connexion a expiré ou a été ouverte dans un autre navigateur.',401);
+  const db=env.DB;
+  const attempt=await one(db,`DELETE FROM whatsapp_hosted_signins WHERE browser_hash=? AND state_hash=? AND expires>?
+    RETURNING verifier,purpose,return_to,session_hash`,await digest(browser),await digest(state),now());
+  must(attempt,'La connexion a expiré ou a déjà été utilisée.',401);
+  try {
+    must(!currentSession||currentSession===attempt.session_hash,'La session a changé. Relancez la connexion.',409);
+    return await openHostedSession(env,url,provider,attempt);
+  } catch(e) {
+    return hostedFailure(env,attempt.return_to,e);
+  }
+}
+function hostedFailure(env:Env,target:string,error:unknown) {
+  const url=new URL(target,env.PUBLIC_ORIGIN);
+  const reason=error instanceof AuthActionError ? (error.reason==='phone'?'phone':'provider')
+    : error instanceof Failure ? ([403,409].includes(error.status)?'access':'retry') : 'provider';
+  url.searchParams.set('wa_error',reason);
+  return new Response(null,{status:303,headers:{Location:url.pathname+url.search,'Set-Cookie':hostedCookie(env,'',0)}});
+}
+async function openHostedSession(env:Env,url:URL,provider:NonNullable<ReturnType<typeof authAction>>,attempt:Row) {
+  const db=env.DB;
+  const sessionHash=attempt.session_hash as string|null;
+  const actor=await actorForSession(db,sessionHash);
+  must(!sessionHash||actor,'La session précédente a expiré. Relancez la connexion.',401);
+  const code=url.searchParams.get('code');
+  must(!url.searchParams.has('error')&&code&&code.length<=4096,'AuthAction a annulé ou refusé la connexion.',401);
+  const identity=await provider.identity(env.PUBLIC_ORIGIN+hostedCallback,code,attempt.verifier,url.searchParams.get('state')!);
   const phoneIndex=await mac(env.PHONE_INDEX_KEY,'phone:'+identity.phoneNumber);
   if(attempt.purpose==='professional') {
     const professional=await one(db,`SELECT a.id FROM whatsapp_professional_numbers w JOIN accounts a ON a.id=w.account_id
       WHERE w.phone_index=? AND a.active=1 AND a.temporary=0 AND a.role IN ('association','observer')`,phoneIndex);
     must(professional,'Ce numéro ne dispose pas d’un accès professionnel. Contactez l’équipe.',403);
-    return whatsappSession(env,null,professional.id,sessionHash,name,8*3600);
+    return whatsappSession(env,null,professional.id,sessionHash,attempt.return_to,8*3600);
   }
   must(!actor||actor.role==='parent','Déconnectez-vous de votre espace professionnel.',403);
   const providerId=await digest(provider.domain+':'+identity.userId);
@@ -379,9 +405,9 @@ async function whatsappAuthentication(env:Env,req:Request,path:string,input:Inpu
   }
   must(parent);
   const cfg=await settings(db);
-  return whatsappSession(env,parent,null,sessionHash,name,int(cfg.parent_session_hours,168,1,168)*3600);
+  return whatsappSession(env,parent,null,sessionHash,attempt.return_to,int(cfg.parent_session_hours,168,1,168)*3600);
 }
-async function whatsappSession(env:Env,parent:string|null,account:string|null,sessionHash:string|null,name:string,age:number) {
+async function whatsappSession(env:Env,parent:string|null,account:string|null,sessionHash:string|null,returnTo:string,age:number) {
   const db=env.DB, secret=token();
   await db.batch([
     put(db,"INSERT INTO sessions(hash,parent_id,account_id,expires,auth_method) VALUES(?,?,?,?,'whatsapp')",await digest(secret),parent,account,now()+age),
@@ -389,8 +415,9 @@ async function whatsappSession(env:Env,parent:string|null,account:string|null,se
   ]);
   const headers=new Headers();
   headers.append('Set-Cookie',cookie(env,secret,age));
-  headers.append('Set-Cookie',cookie(env,'',0,name));
-  return json({status:'signed_in'},200,headers);
+  headers.append('Set-Cookie',hostedCookie(env,'',0));
+  headers.set('Location',returnTo);
+  return new Response(null,{status:303,headers});
 }
 
 const contactSchema=z.object({first:clean(80),last:clean(80),phone:clean(40),relationship:clean(200),contact:z.literal(true)});
@@ -959,6 +986,7 @@ export default {
     await env.DB.batch([
       put(env.DB,'DELETE FROM sessions WHERE expires<=?',time),
       put(env.DB,'DELETE FROM whatsapp_signins WHERE expires<=?',time),
+      put(env.DB,'DELETE FROM whatsapp_hosted_signins WHERE expires<=?',time),
       put(env.DB,'DELETE FROM parent_links WHERE expires<=? OR revoked=1',time),
       put(env.DB,'DELETE FROM rate_limits WHERE expires<=?',time),
       put(env.DB,"DELETE FROM idempotency WHERE created_at<datetime('now','-2 days')"),
@@ -1000,14 +1028,8 @@ export default {
         } else response=await env.ASSETS.fetch(req);
       }
     } catch(e) {
-      if(e instanceof Failure) response=json({error:e.message},e.status,e.headers);
-      else if(e instanceof AuthActionError) {
-        const reason=e.reason==='network'?'RESEAU':e.reason==='format'?'FORMAT':e.reason;
-        const message=e.operation==='M2M' && e.reason===403
-          ? 'AuthAction a refusé le jeton serveur (HTTP 403). Vérifiez l’accès de l’application Machine-to-Machine à AuthAction Management API et que ses identifiants appartiennent au même tenant.'
-          : 'La connexion WhatsApp a échoué.';
-        response=json({error:`${message} Référence : WA-${e.operation.toUpperCase()}-${reason}.`},502);
-      }
+      if(path===hostedCallback&&req.method==='GET') response=hostedFailure(env,'/suivi',e);
+      else if(e instanceof Failure) response=json({error:e.message},e.status,e.headers);
       else if(e instanceof z.ZodError) response=json({error:'Vérifiez les champs indiqués.',fields:e.issues.map(x=>x.path.join('.'))},422);
       else response=json({error:'Une erreur empêche cette opération. Réessayez ou contactez l’équipe.'},500);
     }

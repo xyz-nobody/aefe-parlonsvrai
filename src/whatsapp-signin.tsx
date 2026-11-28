@@ -1,57 +1,36 @@
-import { useEffect,useState } from 'react';
-import qrcode from 'qrcode-generator';
+import { useState } from 'react';
 import { api,useConfig } from './common';
-
-type Attempt={webUrl:string;expiresAt:number};
 
 export function WhatsAppSignIn({purpose='parent'}:{purpose?:'parent'|'professional'}) {
   const config=useConfig();
-  const [attempt,setAttempt]=useState<Attempt|null>(null);
-  const [busy,setBusy]=useState(false), [error,setError]=useState('');
-  useEffect(()=>{
-    if(!attempt) return;
-    let active=true;
-    let timer:ReturnType<typeof setTimeout>;
-    async function poll() {
-      if(!active) return;
-      try {
-        const answer=await api<{status:string}>('/auth/whatsapp/finish',{});
-        if(!active) return;
-        if(answer.status==='signed_in') { location.reload();return; }
-        if(Date.now()>=attempt!.expiresAt) throw new Error('La connexion a expiré. Relancez-la.');
-        timer=setTimeout(()=>void poll(),3000);
-      } catch(e) {
-        if(active) {setError((e as Error).message);setAttempt(null);}
-      }
-    }
-    timer=setTimeout(()=>void poll(),3000);
-    return ()=>{active=false;clearTimeout(timer);};
-  },[attempt]);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const callbackError=new URLSearchParams(location.search).get('wa_error');
   async function start() {
     setBusy(true);
     setError('');
-    try {setAttempt(await api<Attempt>('/auth/whatsapp/start',{purpose}));}
-    catch(e) {setError((e as Error).message);}
-    finally {setBusy(false);}
+    try {
+      const target=new URL(location.href);
+      target.searchParams.delete('wa_error');
+      const {authorizationUrl}=await api<{authorizationUrl:string}>('/auth/whatsapp/start',{purpose,returnTo:target.pathname+target.search});
+      location.assign(authorizationUrl);
+    } catch(e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
   }
-  let qr:string|undefined;
-  if(attempt) {
-    const code=qrcode(0,'M');
-    code.addData(attempt.webUrl);
-    code.make();
-    qr=code.createDataURL(4,16);
-  }
+  const message=error || (!busy&&callbackError==='phone'
+    ? 'AuthAction n’a pas transmis de numéro vérifié. Contactez l’équipe avec la référence WA-IDENTITY-TELEPHONE.'
+    : !busy&&callbackError==='access'
+      ? 'Ce compte ne peut pas ouvrir cet espace. Si vous rattachez un ancien suivi, ouvrez d’abord votre lien personnel. Contactez l’équipe si nécessaire.'
+      : !busy&&callbackError==='provider'
+        ? 'AuthAction n’a pas pu terminer la connexion. Réessayez ou contactez l’équipe avec la référence WA-PROVIDER.'
+        : !busy&&callbackError==='retry'?'La connexion a expiré, a été annulée ou a déjà été utilisée. Réessayez.':'');
   return <div className="card form">
     <h2>Se connecter avec WhatsApp</h2>
-    {config.whatsappAuth===false?<p>La connexion WhatsApp sera disponible dès que la configuration du service sera terminée.</p>:null}
-    {attempt?<><p>Ouvrez WhatsApp ou scannez le code avec votre téléphone. Envoyez le message prérempli depuis le numéro que vous souhaitez utiliser et gardez cette page ouverte.</p>
-      <div className="buttons"><a className="button primary" href={attempt.webUrl} target="_blank" rel="noreferrer">Ouvrir WhatsApp</a><button type="button" className="secondary" onClick={()=>setAttempt(null)}>Annuler</button></div>
-      <figure className="whatsapp-qr"><img src={qr} width="144" height="144" alt="Code QR temporaire de connexion WhatsApp"/><figcaption>Scannez avec votre téléphone</figcaption></figure>
-      <p role="status">En attente de la confirmation sur WhatsApp…</p>
-    </>:<>
-      <p>{purpose==='professional'?'Utilisez le numéro WhatsApp autorisé par l’équipe.':'Vérifiez votre numéro WhatsApp pour accéder au formulaire et à votre suivi.'}</p>
-      <button type="button" className="primary" disabled={busy||!config.whatsappAuth} onClick={()=>void start()}>{busy?'Préparation…':'Se connecter avec WhatsApp'}</button>
-    </>}
-    {error&&<p className="error" role="alert">{error}</p>}
+    {config.whatsappAuth===false&&<p>La connexion WhatsApp sera disponible dès que la configuration du service sera terminée.</p>}
+    <p>{purpose==='professional'?'Utilisez le numéro WhatsApp autorisé par l’équipe.':'Vérifiez votre numéro WhatsApp pour accéder au formulaire et à votre suivi.'}</p>
+    <button type="button" className="primary" disabled={busy||!config.whatsappAuth} onClick={()=>void start()}>{busy?'Ouverture d’AuthAction…':'Se connecter avec WhatsApp'}</button>
+    {message&&<p className="error" role="alert">{message}</p>}
   </div>;
 }
