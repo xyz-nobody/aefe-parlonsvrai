@@ -124,7 +124,6 @@ export function ConsentFields({school,value,change,stats=false}:{school:string;v
     {Object.entries(identityCategories).map(([k,label])=><label className="check" key={k}><input type="checkbox" checked={value[k as 'press']} onChange={e=>change({...value,[k]:e.target.checked})}/>{label} vérifiés et habilités</label>)}
     <label className="check"><input type="checkbox" checked={value.public} onChange={e=>change({...value,public:e.target.checked})}/>Proposer une version publique à approuver avant publication</label>
     {stats&&<label className="check"><input type="checkbox" checked={value.stats} onChange={e=>change({...value,stats:e.target.checked})}/>Contribuer aux statistiques publiques agrégées après contrôle</label>}
-    <p className="muted">Le récit original, les coordonnées, les adresses From, To et CC et les notes de vérification restent dans le dossier privé.</p>
   </fieldset>;
 }
 export function useMutation() {
