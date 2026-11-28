@@ -3,30 +3,52 @@ import { Field,Load,Page,Select,WhatsApp,dateLabel,follow,formData,identityCateg
 import { DirectoryImport } from './directory-import';
 import { KpiCards } from './public';
 
-function Password(){
+function Password({done}:{done?:()=>void}){
   const m=useMutation();
-  return <form className="card form" onSubmit={e=>void m.send('/password',formData(e),()=>location.reload())}><h2>Renouveler le mot de passe</h2><Field label="Mot de passe actuel"><input name="current" type="password" autoComplete="current-password" required/></Field><Field label="Nouveau mot de passe (15 caractères minimum)"><input name="next" type="password" autoComplete="new-password" minLength={15} required/></Field><button className="primary" disabled={m.busy}>Enregistrer le mot de passe</button>{m.status}</form>;
+  return <form className="form" onSubmit={e=>{
+    const form=e.currentTarget;
+    void m.send('/password',formData(e),()=>{form.reset();done?.();});
+  }}>
+    <Field label="Mot de passe actuel"><input name="current" type="password" autoComplete="current-password" required/></Field>
+    <Field label="Nouveau mot de passe (15 caractères minimum)"><input name="next" type="password" autoComplete="new-password" minLength={15} required/></Field>
+    <button className="primary" disabled={m.busy}>Enregistrer le mot de passe</button>{m.status}
+  </form>;
 }
 function Logout(){
   const m=useMutation();
   return <><button className="secondary" onClick={()=>void m.send('/logout',{},()=>location.assign('/connexion'))}>Se déconnecter</button>{m.status}</>;
 }
-function AccountSignIn({admin=false,done}:{admin?:boolean;done:()=>void}) {
+function AccountSignIn({admin=false,done}:{admin?:boolean;done:(account:Row)=>void}) {
   const m=useMutation();
-  return <form className="card form" onSubmit={e=>void m.send('/login',formData(e),done)}>
+  return <form className="form" onSubmit={e=>void m.send('/login',formData(e),done)}>
     <Field label="Identifiant"><input name="username" autoComplete="username" required/></Field>
     <Field label="Mot de passe"><input name="password" type="password" autoComplete="current-password" required/></Field>
     {admin&&<Field label="Code de l’application d’authentification"><input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required/></Field>}
     <button className="primary" disabled={m.busy}>Se connecter</button>{m.status}
   </form>;
 }
+const accountHome=(role:string)=>role==='admin'?'/administration':'/espace';
+
 export function SignIn(){
   const session=useData('/session');
-  return <Page title="Connexion pour les associations de parents d’élèves, les journalistes, les élus et les fonctionnaires"><Load state={session}>{a=>
-    a&&a.role!=='parent'&&!a.whatsapp?<><div className="buttons">{!a.temporary&&<a className="button primary" href={a.role==='admin'?'/administration':'/espace'}>Ouvrir mon espace</a>}<Logout/></div><Password/></>:<>
-      <h2>Associations et observateurs</h2><AccountSignIn done={session.refresh}/>
-      <details className="record"><summary>Connexion administrateur</summary><AccountSignIn admin done={session.refresh}/></details>
-    </>}</Load></Page>;
+  function signedIn(account:Row) {
+    if(account.role&&!account.temporary) location.replace(accountHome(account.role));
+    else session.refresh();
+  }
+  const account=session.data&&session.data.role!=='parent'&&!session.data.whatsapp?session.data:null;
+  const adminEntry=location.hash==='#administrateur';
+  return <Page title={account?'Mon compte':'Connexion'}>
+    <Load state={session}>{()=>account?<div className="sign-in-panel">
+      {account.temporary?<section className="card"><h2>Renouveler le mot de passe temporaire</h2><Password done={()=>location.replace(accountHome(account.role))}/></section>:<>
+        <div className="buttons"><a className="button primary" href={accountHome(account.role)}>{account.role==='admin'?'Ouvrir l’administration':'Ouvrir mon espace'}</a><Logout/></div>
+        <details className="record" id="mot-de-passe" open={location.hash==='#mot-de-passe'}><summary>Changer mon mot de passe</summary><Password/></details>
+      </>}
+      {account.temporary&&<Logout/>}
+    </div>:<div className="sign-in-panel">
+      <details className="record" open={!adminEntry}><summary>Associations et observateurs</summary><p>Associations de parents d’élèves, journalistes, élus et fonctionnaires.</p><AccountSignIn done={signedIn}/></details>
+      <details className="record" id="administrateur" open={adminEntry}><summary>Connexion administrateur</summary><AccountSignIn admin done={signedIn}/></details>
+    </div>}</Load>
+  </Page>;
 }
 export function Professional(){
   const session=useData('/session');
@@ -130,12 +152,12 @@ function AssociationSchoolCommand({associations,schools,done}:{associations:Row[
 const labels:Record<string,string>={deliveries:'Envois WhatsApp automatisés',cases:'File des doléances',outreach:'Journal des démarches',parents:'Fiches parent privées',support_queue:'Soutiens à vérifier',accounts:'Comptes professionnels',associations:'Associations',mandates:'Mandats',observers:'Vérifications des observateurs',scopes:'Périmètres',links:'Rattachements',versions:'Versions préparées',actions:'Chronologie et propositions',positions:'Propositions de positions',corrections:'Corrections et retraits',history:'Historique des consentements',verification:'Historique des vérifications',audit:'Journal d’audit',finance:'Indicateurs financiers',stats_history:'Historique de validation des KPI',imports:'Imports',settings:'Paramètres'};
 export function Administration(){
   const session=useData('/session');
-  return <Page title="Administration" intro="Vérification privée, publication, habilitations et suivi du dialogue."><Load state={session}>{a=>a?.role==='admin'&&!a.temporary?<AdminDashboard/>:<a href="/connexion">Connexion administrative</a>}</Load></Page>;
+  return <Page title="Administration" intro="Vérification privée, publication, habilitations et suivi du dialogue."><Load state={session}>{a=>a?.role==='admin'&&!a.temporary?<AdminDashboard/>:<a href="/connexion#administrateur">Connexion administrative</a>}</Load></Page>;
 }
 function AdminDashboard(){
   const data=useData('/admin/dashboard');
   const schools=useData('/schools');
-  return <><div className="buttons"><a href="/connexion">Gérer mon mot de passe</a><Logout/><button className="secondary" onClick={data.refresh}>Actualiser les files</button></div>
+  return <><div className="buttons"><a href="/connexion#mot-de-passe">Gérer mon compte</a><Logout/><button className="secondary" onClick={data.refresh}>Actualiser les files</button></div>
     <div className="grid two"><section><h2>Dossiers et files</h2><Load state={data}>{(d:Row)=>Object.entries(labels).map(([key,label])=><details className="record" key={key}><summary>{label}{Array.isArray(d[key])?' · '+d[key].length:''}</summary>{Array.isArray(d[key])?d[key].map((r:Row,i:number)=><details key={r.id??i}><summary>{(key==='links'?`${r.association} · ${r.school} · ${r.active?'Actif':'À confirmer ou désactivé'}`:null)??r.title??r.name??r.subject??r.username??r.label??r.id??r.account_id??r.record_id}</summary>{key==='parents'&&r.contact?.phone&&<a href={'https://wa.me/'+r.contact.phone.replace(/^\+/,'')} target="_blank" rel="noreferrer">Ouvrir la conversation privée</a>}<pre>{JSON.stringify(r,null,2)}</pre></details>):<pre>{JSON.stringify(d[key],null,2)}</pre>}</details>)}</Load>
     <details className="record"><summary>Identifiants de l’annuaire</summary><Load state={schools}>{(rows:Row[])=><div>{rows.map(r=><div className="listline" key={r.id}>{r.name} · {r.city} · {r.country}<code>{r.id}</code></div>)}</div>}</Load></details></section>
     <section><h2>Opérations</h2><Load state={data}>{d=><Load state={schools}>{rows=><AssociationSchoolCommand associations={d.associations} schools={rows} done={data.refresh}/>}</Load>}</Load><DirectoryImport done={()=>{data.refresh();schools.refresh();}}/>{Object.entries(modes).map(([key,[title,fields]])=><Command key={key} command={'/admin/'+key} title={title} fields={fields} defaults={{active:['school','association','mandate'].includes(key)}} done={key==='association'?data.refresh:undefined}/>)}</section></div>

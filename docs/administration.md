@@ -4,7 +4,7 @@
 
 1. Si aucun administrateur n’existe, suivez [Premier administrateur](../README.md#premier-administrateur). Le script initialise un identifiant, un mot de passe et un code à usage unique via une application TOTP.
 2. Ouvrez `/connexion` et dépliez **Connexion administrateur**. Saisissez l’identifiant, le mot de passe et le code TOTP en cours.
-3. Cliquez sur **Ouvrir mon espace** pour accéder à `/administration`.
+3. Après connexion, vous arrivez dans `/administration`. Le lien **Gérer mon compte** donne accès au changement de mot de passe.
 
 ## Créer un accès professionnel
 

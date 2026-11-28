@@ -142,6 +142,7 @@ test('Les comptes professionnels utilisent un mot de passe temporaire, sans CAPT
   const credentials={username:'Nouvel-observateur',password:created.json.temporaryPassword};
   const initial=await request('/login',credentials);
   assert.equal(initial.status,200);
+  assert.deepEqual(initial.json,{ok:true,role:'observer',temporary:true});
   const professional=cookie(initial,'__Host-aefe');
   assert.equal((await request('/workspace',undefined,professional)).status,403);
   const next='Nouveau mot de passe solide';
@@ -161,7 +162,9 @@ test('La connexion administrateur conserve le TOTP et accepte une requête sans 
   const result=createHmac('sha1',Buffer.alloc(20)).update(counter).digest();
   const offset=result.at(-1)&15;
   const code=String((result.readUInt32BE(offset)&0x7fffffff)%1000000).padStart(6,'0');
-  assert.equal((await request('/login',{...credentials,code})).status,200);
+  const signedIn=await request('/login',{...credentials,code});
+  assert.equal(signedIn.status,200);
+  assert.deepEqual(signedIn.json,{ok:true,role:'admin',temporary:false});
   assert.equal((await request('/login',{...credentials,code})).status,401);
 });
 

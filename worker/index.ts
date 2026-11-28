@@ -105,10 +105,10 @@ async function turnstile(env:Env,proof:string) {
   const check=await result.json<{success:boolean;hostname:string}>();
   must(check.success && check.hostname===new URL(env.PUBLIC_ORIGIN).hostname,'Contrôle anti-robot expiré ou invalide.',422);
 }
-async function startSession(env:Env,parent:string|null,account:string|null,age:number) {
+async function startAccountSession(env:Env,account:{id:string;role:string;temporary:number},age:number) {
   const secret=token();
-  await run(env.DB,'INSERT INTO sessions(hash,parent_id,account_id,expires) VALUES(?,?,?,?)',await digest(secret),parent,account,now()+age);
-  return json({ok:true},200,{'Set-Cookie':cookie(env,secret,age)});
+  await run(env.DB,'INSERT INTO sessions(hash,account_id,expires) VALUES(?,?,?)',await digest(secret),account.id,now()+age);
+  return json({ok:true,role:account.role,temporary:!!account.temporary},200,{'Set-Cookie':cookie(env,secret,age)});
 }
 function caseQuery() {
   return `SELECT r.id,v.title,v.body,v.details,r.category,r.followup,MAX(v.validated_at,COALESCE((SELECT MAX(a.validated_at) FROM actions a WHERE a.request_id=r.id),v.validated_at),COALESCE(r.followup_at,v.validated_at)) updated_at,v.validated_at published_at,v.publication_association_name,
@@ -260,7 +260,7 @@ async function api(req:Request,env:Env,path:string,urlObject:URL):Promise<Respon
       const result=await run(db,'INSERT INTO rate_limits(bucket,count,expires) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET expires=excluded.expires WHERE rate_limits.expires<?',replay,now()+95,now());
       must(result.meta.changes===1,'Attendez le prochain code à usage unique.',401);
     }
-    return startSession(env,null,a.id,8*3600);
+    return startAccountSession(env,{id:a.id,role:a.role,temporary:a.temporary},8*3600);
   }
   if(method==='POST'&&path==='/api/parent/exchange') {
     await throttle(db,env,req,path,20);
@@ -1050,7 +1050,7 @@ const pages:Record<string,[string,string]> = {
   '/mentions-legales':['Mentions légales','Informations relatives à la plateforme indépendante.'],
   '/correction':['Demander une correction ou un retrait','Contactez l’équipe au sujet d’un dossier ou d’un contenu publié.'],
   '/suivi':['Suivi personnel','Accédez à vos dossiers personnels.'],
-  '/connexion':['Connexion pour les associations de parents d’élèves, les journalistes, les élus et les fonctionnaires','Accès individuel aux espaces habilités.'],
+  '/connexion':['Connexion','Accès pour les associations de parents d’élèves, les journalistes, les élus et les fonctionnaires.'],
   '/espace':['Espace professionnel','Dossiers autorisés dans votre périmètre.'],
   '/administration':['Administration','Espace réservé à l’équipe.'],
   '/acces':['Accès personnel','Confirmez l’ouverture de votre session.']
