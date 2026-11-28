@@ -1050,7 +1050,7 @@ const pages:Record<string,[string,string]> = {
   '/mentions-legales':['Mentions légales','Informations relatives à la plateforme indépendante.'],
   '/correction':['Demander une correction ou un retrait','Contactez l’équipe au sujet d’un dossier ou d’un contenu publié.'],
   '/suivi':['Suivi personnel','Accédez à vos dossiers personnels.'],
-  '/connexion':['Connexion professionnelle','Accès individuel aux espaces habilités.'],
+  '/connexion':['Connexion pour les associations de parents d’élèves, les journalistes, les élus et les fonctionnaires','Accès individuel aux espaces habilités.'],
   '/espace':['Espace professionnel','Dossiers autorisés dans votre périmètre.'],
   '/administration':['Administration','Espace réservé à l’équipe.'],
   '/acces':['Accès personnel','Confirmez l’ouverture de votre session.']

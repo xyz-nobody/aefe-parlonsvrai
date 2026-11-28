@@ -22,7 +22,7 @@ function AccountSignIn({admin=false,done}:{admin?:boolean;done:()=>void}) {
 }
 export function SignIn(){
   const session=useData('/session');
-  return <Page title="Connexion professionnelle" intro="Les comptes individuels sont créés par l’équipe après vérification."><Load state={session}>{a=>
+  return <Page title="Connexion pour les associations de parents d’élèves, les journalistes, les élus et les fonctionnaires"><Load state={session}>{a=>
     a&&a.role!=='parent'&&!a.whatsapp?<><div className="buttons">{!a.temporary&&<a className="button primary" href={a.role==='admin'?'/administration':'/espace'}>Ouvrir mon espace</a>}<Logout/></div><Password/></>:<>
       <h2>Associations et observateurs</h2><AccountSignIn done={session.refresh}/>
       <details className="record"><summary>Connexion administrateur</summary><AccountSignIn admin done={session.refresh}/></details>
