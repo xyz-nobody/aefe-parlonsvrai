@@ -29,6 +29,7 @@ export function Associations() {
       <h3>École Paul-Cézanne</h3>
       <div className="grid three">
         <article className="card association-card">
+          <img src="/ucpe-descartes.webp" alt="" loading="lazy"/>
           <h4>UCPE</h4>
           <p>Union des conseils de parents d’élèves de l’école Paul-Cézanne.</p>
           <AssociationWhatsApp invite={paulCezanneWhatsApp}/>
@@ -50,10 +51,13 @@ export function Thanks() {
         <a href="/ape">Voir les associations et groupes de parents à Rabat</a>
       </div>
     </article>
-    <article className="card association-source">
-      <h2>Merci, Yasmine</h2>
-      <p>Merci à Yasmine, de l’UCPE de l’école Paul-Cézanne, pour son aide.</p>
-      <AssociationWhatsApp invite={paulCezanneWhatsApp}/>
+    <article className="card association-thanks association-source">
+      <img src="/ucpe-descartes.webp" alt=""/>
+      <div>
+        <h2>Merci, Yasmine</h2>
+        <p>Merci à Yasmine, de l’UCPE de l’école Paul-Cézanne, pour son aide.</p>
+        <AssociationWhatsApp invite={paulCezanneWhatsApp}/>
+      </div>
     </article>
   </Page>;
 }
