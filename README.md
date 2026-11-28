@@ -92,6 +92,9 @@ Cloudflare Workers Static Assets appelle le Worker en premier. Les routes `/api/
 
 ### Sauvegarde, restauration et secrets
 
+Pour une installation vide, générez les clés de chiffrement, d’indexation et d’initialisation avec `./scripts/worker-secrets.sh generate`. Le script enregistre ces trois secrets dans un fichier privé sous `/tmp` avant de les envoyer à Cloudflare. Copiez la sauvegarde dans un coffre durable. Pour recréer un Worker, déployez-le puis restaurez les mêmes valeurs avec `./scripts/worker-secrets.sh restore /chemin/sauvegarde.txt nom-du-worker`. Sans nom en argument, ces commandes ciblent `aefe-parlonsvrai`. Les paramètres AuthAction, Turnstile et Meta se configurent séparément. Si vous restaurez les données D1, restaurez leurs clés d’origine.
+
+
 - Exportez D1 dans un emplacement chiffré séparé avec `npx wrangler d1 export DB --remote --output sauvegarde.sql`. Les récits et autres données privées restent présents dans les sauvegardes. Les clés de chiffrement suivent leur propre sauvegarde, avec droits séparés.
 - Pour restaurer, utilisez une base isolée, importez le SQL, vérifiez les références, supprimez les sessions et révoquez les liens avant d’exposer l’instance. Évaluez aussi Time Travel D1 avec un exercice contrôlé. Répercutez ensuite les retraits enregistrés après la sauvegarde.
 - Pour changer les clés de chiffrement et HMAC, suspendez les écritures, sauvegardez la base, déchiffrez avec l’ancienne clé, rechiffrez avec la nouvelle et recalculez les index HMAC sur les numéros normalisés. Vérifiez sur une copie, basculez ensuite les deux secrets et révoquez sessions et liens. La rotation nécessite un outil de migration dédié. Les secrets Meta et Turnstile se changent indépendamment.
