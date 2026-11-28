@@ -152,7 +152,10 @@ test('Publication par version et positions sous mandat, soutiens concurrents et 
   await expect(bulk('/api/admin/publish','admin',{id:v.reference}),409);
   await expect(bulk('/api/parent/case/'+record+'/consent','parent',{public:true,allAssociations:true,press:true}));
   await expect(bulk('/api/workspace/publish','association',{version:v.reference,association}),404);
-  await expect(bulk('/api/parent/case/'+record+'/approve','parent',{version:v.reference}));
+  const publicFirstName=(await expect(bulk('/api/parent/dashboard','parent'))).publicFirstName;
+  assert.equal(publicFirstName,'Prénom privé déclaré');
+  await expect(bulk('/api/parent/case/'+record+'/approve','parent',{version:v.reference,publicFirstName:'Nom privé déclaré'}),409);
+  await expect(bulk('/api/parent/case/'+record+'/approve','parent',{version:v.reference,publicFirstName}));
   await run('UPDATE mandates SET school_id=? WHERE account_id=?',other,otherRep);
   assert.equal((await expect(bulk('/api/workspace','other'))).publicationCandidates.length,0);
   await expect(bulk('/api/workspace/publish','other',{version:v.reference,association:notChosen}),404);
@@ -166,6 +169,8 @@ test('Publication par version et positions sous mandat, soutiens concurrents et 
   await expect(bulk('/api/admin/publish','admin',{id:revised.reference}),409);
   const item=await expect(bulk('/api/cases/'+record));
   assert.equal(item.title,'Titre public');
+  assert.equal(item.public_first_name,publicFirstName);
+  assert.equal((await expect(bulk('/api/cases'))).items[0].public_first_name,publicFirstName);
   assert.equal(item.publication_association_name,'Association choisie');
   await expect(bulk('/api/admin/action','admin',{request:record,type:'Réponse reçue',organization:'Établissement',date:'2026-01-01',state:'Reçue',body:'Une réponse a été transmise.'}));
   const adminCase=await expect(bulk('/api/admin/case/'+record,'admin'));

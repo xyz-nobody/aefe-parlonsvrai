@@ -22,7 +22,7 @@ Dans **Administration → Doléances**, ouvrez la demande et consultez les coord
 
 Dans **Suivi interne**, changez l’étape et ajoutez les actions datées. Les APE et observateurs ont un onglet du même nom qui affiche l’état et les actions validées des dossiers dont ils peuvent lire le récit partagé, même sans publication publique. Le parent retrouve aussi ces actions dans son suivi.
 
-Les nom et prénom et le numéro WhatsApp font l’objet d’accords distincts sur la doléance. Les destinataires habilités peuvent afficher uniquement les champs autorisés. Les champs sur l’enfant et les compléments restent dans le dossier privé de l’auteur et de l’administration. Le public reçoit la version expurgée et aucun champ de contact.
+Lors du dépôt, le parent est informé que confirmer l’envoi donnera aux destinataires privés cochés accès à son prénom, son nom et son numéro WhatsApp. Ces accès peuvent être ajustés séparément dans son suivi. Pour une nouvelle version publique, seul le prénom approuvé par l’auteur peut être affiché. Les champs sur l’enfant et les compléments restent dans le dossier privé de l’auteur et de l’administration. Le public reçoit la version expurgée et aucun champ de contact.
 
 Le partage privé reprend mot pour mot le sujet, le récit et la demande de l’auteur. L’auteur autorise cette lecture depuis le dépôt ou son suivi. L’administration contrôle le texte avant d’ouvrir l’accès. Si le texte comporte des données inutiles, laissez le partage fermé et demandez à l’auteur de déposer un texte corrigé. Les anciennes versions de partage rédigées par l’équipe ne sont plus diffusées. Le parent peut autoriser le partage de son texte depuis son suivi.
 

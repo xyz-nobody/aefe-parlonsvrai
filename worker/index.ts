@@ -129,7 +129,7 @@ async function startAccountSession(env:Env,account:{id:string;role:string;tempor
   return json({ok:true,role:account.role,temporary:!!account.temporary},200,{'Set-Cookie':cookie(env,secret,age)});
 }
 function caseQuery() {
-  return `SELECT r.id,v.title,v.body,v.details,r.category,r.followup,MAX(v.validated_at,COALESCE((SELECT MAX(a.validated_at) FROM actions a WHERE a.request_id=r.id),v.validated_at),COALESCE(r.followup_at,v.validated_at)) updated_at,v.validated_at published_at,v.publication_association_name,
+  return `SELECT r.id,v.title,v.body,v.details,r.category,r.followup,MAX(v.validated_at,COALESCE((SELECT MAX(a.validated_at) FROM actions a WHERE a.request_id=r.id),v.validated_at),COALESCE(r.followup_at,v.validated_at)) updated_at,v.validated_at published_at,v.publication_association_name,v.public_first_name,
     e.name school,e.id school_id,e.country,e.city,e.campus,e.status,e.source,e.status_source,
     (SELECT COUNT(DISTINCT p.phone_index) FROM supports s JOIN parents p ON p.id=s.parent_id WHERE s.request_id=r.id
       AND s.active=1 AND p.active=1 AND (p.verified_at IS NOT NULL OR s.whatsapp_verified=1)) supports,
@@ -557,6 +557,12 @@ async function privateStudentDetails(env:Env,row:Row) {
   delete row.student_details;
 }
 const party=z.object({name:clean(180),email:z.union([z.email().max(254),z.literal('')]).optional().default('')});
+async function complaintFirstName(env:Env,parent:string) {
+  const profile=await one(env.DB,'SELECT contact FROM parents WHERE id=? AND active=1',parent);
+  const contact=profile?.contact?await unseal(env.CONTACT_KEY,profile.contact):null;
+  const first=typeof contact?.first==='string'?contact.first.trim():'';
+  return first.length<=80&&/^[\p{L}\p{M}]+(?:[ ’'‐‑-][\p{L}\p{M}]+)*$/u.test(first)?first:null;
+}
 async function parentRoutes(env:Env,req:Request,path:string,input:Input,parent:string) {
   const db=env.DB, method=req.method;
   if(method==='GET'&&path==='/api/parent/dashboard') {
@@ -579,12 +585,12 @@ async function parentRoutes(env:Env,req:Request,path:string,input:Input,parent:s
     }
     for(const [kind,rows] of [['case',cases],['outreach',outreach]] as const) for(const r of rows) {
       r.consents=await all(db,'SELECT audience FROM consents WHERE kind=? AND record_id=? AND granted=1',kind,r.id);
-      r.versions=await all(db,"SELECT id,title,body,details,snapshot,approved_at,validated_at FROM versions WHERE kind=? AND record_id=? AND audience='public' AND withdrawn_at IS NULL ORDER BY rowid DESC",kind,r.id);
+      r.versions=await all(db,"SELECT id,title,body,details,snapshot,approved_at,validated_at,public_first_name FROM versions WHERE kind=? AND record_id=? AND audience='public' AND withdrawn_at IS NULL ORDER BY rowid DESC",kind,r.id);
     }
     const pendingSupports=await all(db,`SELECT s.request_id,v.title FROM support_queue s
       JOIN requests r ON r.id=s.request_id JOIN versions v ON ${publicVersion('case')}
       WHERE s.parent_id=? AND s.state IN ('pending','incomplete') AND ${publicWhere('case')} GROUP BY s.request_id,v.title`,parent);
-    return json({cases,outreach,supports,pendingSupports});
+    return json({cases,outreach,supports,pendingSupports,publicFirstName:cases.length?await complaintFirstName(env,parent):null});
   }
   if(method==='POST'&&path==='/api/parent/outreach') {
     const b=await input(z.object({school:uuid,request:uuid.optional(),nature:clean(60),channel:z.enum(channel),subject:clean(180),summary:text,sent:date,
@@ -628,14 +634,18 @@ async function parentRoutes(env:Env,req:Request,path:string,input:Input,parent:s
     } else if(action==='propose'||action==='approve') {
       must(await one(db,'SELECT granted FROM consents WHERE kind=? AND record_id=? AND audience=? AND granted=1',kind,record,'public'),'Autorisez d’abord la diffusion publique.',422);
       if(action==='propose') {
-        const b=await input(z.object({title:clean(180),body:text,details:optional(2500),recipient:optional(180)}));
+        const b=await input(z.object({title:clean(180),body:text,details:optional(2500),recipient:optional(180),publicFirstName:clean(80).optional()}));
+        const first=kind==='case'&&b.publicFirstName?await complaintFirstName(env,parent):null;
+        must(!b.publicFirstName||first===b.publicFirstName,'Le prénom a changé. Rechargez votre suivi avant de confirmer.',409);
         await db.batch([
-          put(db,`INSERT INTO versions(id,kind,record_id,audience,title,body,details,revision,author,snapshot,approved_at) VALUES(?,?,?,'public',?,?,?,?,?,?,CURRENT_TIMESTAMP)`,id(),kind,record,b.title,b.body,b.details,r.revision??null,parent,kind==='outreach'?await publicationSnapshot(db,r,b.recipient):null),
+          put(db,`INSERT INTO versions(id,kind,record_id,audience,title,body,details,revision,author,snapshot,approved_at,public_first_name) VALUES(?,?,?,'public',?,?,?,?,?,?,CURRENT_TIMESTAMP,?)`,id(),kind,record,b.title,b.body,b.details,r.revision??null,parent,kind==='outreach'?await publicationSnapshot(db,r,b.recipient):null,first),
           put(db,`UPDATE ${table} SET publication='proposed' WHERE id=? AND publication<>'published'`,record)
         ]);
       } else {
-        const b=await input(z.object({version:uuid}));
-        const changed=await run(db,"UPDATE versions SET approved_at=CURRENT_TIMESTAMP WHERE id=? AND kind=? AND record_id=? AND audience='public' AND withdrawn_at IS NULL AND validated_at IS NULL",b.version,kind,record);
+        const b=await input(z.object({version:uuid,publicFirstName:clean(80).optional()}));
+        const first=kind==='case'&&b.publicFirstName?await complaintFirstName(env,parent):null;
+        must(!b.publicFirstName||first===b.publicFirstName,'Le prénom a changé. Rechargez votre suivi avant de confirmer.',409);
+        const changed=await run(db,"UPDATE versions SET approved_at=CURRENT_TIMESTAMP,public_first_name=? WHERE id=? AND kind=? AND record_id=? AND audience='public' AND withdrawn_at IS NULL AND validated_at IS NULL",first,b.version,kind,record);
         must(changed.meta.changes===1,'Version indisponible.',404);
       }
     } else if(kind==='case'&&action==='complement') {
@@ -1067,7 +1077,7 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
       put(db,"UPDATE support_queue SET abbreviated=0,state='refused' WHERE parent_id=?",b.id),
       put(db,"UPDATE requests SET title='Dossier effacé',original='',desired='',relationship='',student_details=NULL,publication='withdrawn',verification='refused' WHERE parent_id=?",b.id),
       put(db,"UPDATE outreach SET subject='Démarche effacée',summary='',parties='',publication='withdrawn',verification='refused',stats_revision=NULL WHERE parent_id=?",b.id),
-      put(db,"UPDATE versions SET title='Version effacée',body='',details='',snapshot=NULL,withdrawn_at=CURRENT_TIMESTAMP WHERE "+filter,b.id,b.id),
+      put(db,"UPDATE versions SET title='Version effacée',body='',details='',snapshot=NULL,public_first_name=NULL,withdrawn_at=CURRENT_TIMESTAMP WHERE "+filter,b.id,b.id),
       put(db,"UPDATE consents SET granted=0,changed_at=CURRENT_TIMESTAMP WHERE "+filter,b.id,b.id),
       put(db,"UPDATE verification_log SET notes=NULL,method='Effacement' WHERE "+filter,b.id,b.id),
       put(db,'DELETE FROM complements WHERE request_id IN (SELECT id FROM requests WHERE parent_id=?)',b.id),
