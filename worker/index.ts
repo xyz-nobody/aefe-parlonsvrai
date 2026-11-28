@@ -314,8 +314,7 @@ async function whatsappAuthentication(env:Env,req:Request,path:string,input:Inpu
   const name=env.APP_ENV==='local'?'aefe_whatsapp':'__Host-aefe-whatsapp';
   if(path.endsWith('/start')) {
     await throttle(db,env,req,path,8);
-    const {proof,purpose}=await input(z.object({proof:optional(3000),purpose:z.enum(['parent','professional']).default('parent')}));
-    await turnstile(env,proof);
+    const {purpose}=await input(z.object({purpose:z.enum(['parent','professional']).default('parent')}));
     const start=await provider.start();
     const secret=token(), expiry=Math.min(now()+600,Math.floor(Date.parse(start.expiresAt)/1000));
     must(expiry>now(),'La connexion WhatsApp a expiré.',409);

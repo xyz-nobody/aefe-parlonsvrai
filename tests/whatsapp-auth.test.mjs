@@ -5,9 +5,9 @@ import {readFile,readdir} from 'node:fs/promises';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {build} from 'esbuild';
 
-const origin='http://localhost:8787';
+const origin='https://aefe-parlonsvrai.org';
 const school=randomUUID(), admin=randomUUID(), account=randomUUID();
-const adminCookie='aefe_local='+'a'.repeat(64);
+const adminCookie='__Host-aefe='+'a'.repeat(64);
 const hash=s=>createHash('sha256').update(s).digest('hex');
 let mf,db,transactions=0,providerChecks=0,ready=false,session;
 const run=(sql,...args)=>db.prepare(sql).bind(...args).run();
@@ -25,7 +25,7 @@ before(async()=>{
   const bundle=await build({entryPoints:['worker/index.ts'],bundle:true,format:'esm',platform:'browser',write:false});
   mf=new Miniflare(convertV4MiniflareOptions({
     modules:[{type:'ESModule',path:'index.mjs',contents:bundle.outputFiles[0].text}],compatibilityDate:'2026-11-27',d1Databases:['DB'],
-    bindings:{APP_ENV:'local',PUBLIC_ORIGIN:origin,CONTACT_KEY:'9'.repeat(64),PHONE_INDEX_KEY:'8'.repeat(64),
+    bindings:{APP_ENV:'production',PUBLIC_ORIGIN:origin,CONTACT_KEY:'9'.repeat(64),PHONE_INDEX_KEY:'8'.repeat(64),
       AUTHACTION_DOMAIN:'test.eu.authaction.com',AUTHACTION_APPLICATION_ID:'app',AUTHACTION_M2M_CLIENT_ID:'worker',AUTHACTION_M2M_CLIENT_SECRET:'mock-only'},
     outboundService:async req=>{
       const u=new URL(req.url);
@@ -55,7 +55,7 @@ before(async()=>{
 });
 after(async()=>{await mf?.dispose();});
 
-test('Le dépôt exige WhatsApp et le navigateur conserve une session pour le suivi',async()=>{
+test('Le dépôt exige WhatsApp sans captcha en production et la session donne accès au suivi',async()=>{
   const body={key:randomUUID(),school,category:'Autre',title:'Doléance',original:'Un fait',desired:'Un changement',relationship:'Parent',consent:{public:true}};
   assert.equal((await request('/submit',body)).status,401);
   const attempt=await start();
@@ -63,12 +63,12 @@ test('Le dépôt exige WhatsApp et le navigateur conserve une session pour le su
   assert.deepEqual(Object.keys(attempt.json).sort(),['expiresAt','webUrl']);
   assert.equal((await finish()).status,401);
   assert.equal(providerChecks,0);
-  const browser=cookie(attempt,'aefe_whatsapp');
+  const browser=cookie(attempt,'__Host-aefe-whatsapp');
   assert.equal((await finish(browser)).json.status,'pending');
   ready=true;
   const verified=await finish(browser);
   assert.equal(verified.status,200,JSON.stringify(verified.json));
-  session=cookie(verified,'aefe_local');
+  session=cookie(verified,'__Host-aefe');
   assert.ok(session);
   assert.equal((await finish(browser)).status,401);
   const me=(await request('/session',undefined,session)).json;
@@ -83,12 +83,12 @@ test('Le dépôt exige WhatsApp et le navigateur conserve une session pour le su
 
 test('Un accès professionnel exige une autorisation et sa révocation ferme les sessions',async()=>{
   const unbound=await start('professional');
-  assert.equal((await finish(cookie(unbound,'aefe_whatsapp'))).status,403);
+  assert.equal((await finish(cookie(unbound,'__Host-aefe-whatsapp'))).status,403);
   assert.equal((await request('/admin/account-whatsapp',{id:account,phone:'+33698765432'},adminCookie)).status,200);
   const allowed=await start('professional');
-  const authenticated=await finish(cookie(allowed,'aefe_whatsapp'));
+  const authenticated=await finish(cookie(allowed,'__Host-aefe-whatsapp'));
   assert.equal(authenticated.status,200,JSON.stringify(authenticated.json));
-  const professional=cookie(authenticated,'aefe_local');
+  const professional=cookie(authenticated,'__Host-aefe');
   assert.equal((await request('/workspace',undefined,professional)).status,200);
   assert.equal((await request('/workspace/position',{},professional)).status,403);
   assert.equal((await request('/admin/account-whatsapp',{id:account,phone:''},adminCookie)).status,200);

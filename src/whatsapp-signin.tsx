@@ -1,13 +1,12 @@
 import { useEffect,useState } from 'react';
 import qrcode from 'qrcode-generator';
-import { api,Challenge,useConfig } from './common';
+import { api,useConfig } from './common';
 
 type Attempt={webUrl:string;expiresAt:number};
 
 export function WhatsAppSignIn({purpose='parent'}:{purpose?:'parent'|'professional'}) {
   const config=useConfig();
   const [attempt,setAttempt]=useState<Attempt|null>(null);
-  const [proof,setProof]=useState(''), [revision,retry]=useState(0);
   const [busy,setBusy]=useState(false), [error,setError]=useState('');
   useEffect(()=>{
     if(!attempt) return;
@@ -31,9 +30,9 @@ export function WhatsAppSignIn({purpose='parent'}:{purpose?:'parent'|'profession
   async function start() {
     setBusy(true);
     setError('');
-    try {setAttempt(await api<Attempt>('/auth/whatsapp/start',{proof,purpose}));}
+    try {setAttempt(await api<Attempt>('/auth/whatsapp/start',{purpose}));}
     catch(e) {setError((e as Error).message);}
-    finally {setBusy(false);retry(n=>n+1);}
+    finally {setBusy(false);}
   }
   let qr:string|undefined;
   if(attempt) {
@@ -51,8 +50,7 @@ export function WhatsAppSignIn({purpose='parent'}:{purpose?:'parent'|'profession
       <p role="status">En attente de la confirmation sur WhatsApp…</p>
     </>:<>
       <p>{purpose==='professional'?'Utilisez le numéro WhatsApp autorisé par l’équipe.':'Vérifiez votre numéro WhatsApp pour accéder au formulaire et à votre suivi.'}</p>
-      {config.whatsappAuth&&<Challenge change={setProof} attempt={revision}/>}
-      <button type="button" className="primary" disabled={busy||!config.whatsappAuth||Boolean(config.turnstile&&!proof)} onClick={()=>void start()}>{busy?'Préparation…':'Se connecter avec WhatsApp'}</button>
+      <button type="button" className="primary" disabled={busy||!config.whatsappAuth} onClick={()=>void start()}>{busy?'Préparation…':'Se connecter avec WhatsApp'}</button>
     </>}
     {error&&<p className="error" role="alert">{error}</p>}
   </div>;

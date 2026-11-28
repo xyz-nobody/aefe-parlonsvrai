@@ -108,7 +108,7 @@ Le mode production exige AuthAction pour déposer, soutenir et ouvrir le suivi p
 | `AUTHACTION_M2M_CLIENT_ID` | Client ID de l’application M2M |
 | `AUTHACTION_M2M_CLIENT_SECRET` | Client Secret M2M, stocké dans un secret Worker |
 
-Configurez les trois valeurs non sensibles dans `[vars]` dans `wrangler.toml`, ou ajoutez-les avec `npx wrangler secret put NOM` pour les conserver comme bindings de déploiement. Stockez la valeur sensible avec `npx wrangler secret put AUTHACTION_M2M_CLIENT_SECRET`. Pour les essais locaux, `.dev.vars` contient les quatre valeurs. Vérifiez aussi les clés Turnstile du Worker. Appliquez la migration D1 avant le déploiement du code.
+Configurez les trois valeurs non sensibles dans `[vars]` dans `wrangler.toml`, ou ajoutez-les avec `npx wrangler secret put NOM` pour les conserver comme bindings de déploiement. Stockez la valeur sensible avec `npx wrangler secret put AUTHACTION_M2M_CLIENT_SECRET`. Pour les essais locaux, `.dev.vars` contient les quatre valeurs. La connexion WhatsApp fonctionne sans Turnstile. Configurez Turnstile pour la connexion administrateur. Appliquez la migration D1 avant le déploiement du code.
 
 Pour un nouveau parent, WhatsApp suffit à ouvrir son espace personnel. Un soutien devient public après validation de son lien avec le réseau. Pour une fiche parent existante déjà vérifiée, ouvrez d’abord l’ancien lien personnel et terminez la connexion WhatsApp dans le même navigateur pour rattacher l’accès. Pour les représentants et les observateurs, l’équipe associe le numéro préalablement vérifié au compte depuis **Autoriser ou retirer un numéro WhatsApp** dans l’administration. Les mandats, périmètres et consentements restent gérés dans D1.
 
