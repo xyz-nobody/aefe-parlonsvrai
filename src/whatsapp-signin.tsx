@@ -16,7 +16,7 @@ function callbackMessage(reason:string|null) {
   return `La validation AuthAction a échoué. Référence : WA-${reason.toUpperCase()}.`;
 }
 
-export function WhatsAppSignIn({purpose='parent'}:{purpose?:'parent'|'professional'}) {
+export function WhatsAppSignIn() {
   const config=useConfig();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -27,7 +27,7 @@ export function WhatsAppSignIn({purpose='parent'}:{purpose?:'parent'|'profession
     try {
       const target=new URL(location.href);
       target.searchParams.delete('wa_error');
-      const {authorizationUrl}=await api<{authorizationUrl:string}>('/auth/whatsapp/start',{purpose,returnTo:target.pathname+target.search});
+      const {authorizationUrl}=await api<{authorizationUrl:string}>('/auth/whatsapp/start',{returnTo:target.pathname+target.search});
       location.assign(authorizationUrl);
     } catch(e) {
       setError((e as Error).message);
@@ -38,7 +38,7 @@ export function WhatsAppSignIn({purpose='parent'}:{purpose?:'parent'|'profession
   return <div className="card form">
     <h2>Se connecter avec WhatsApp</h2>
     {config.whatsappAuth===false&&<p>La connexion WhatsApp sera disponible dès que la configuration du service sera terminée.</p>}
-    <p>{purpose==='professional'?'Utilisez le numéro WhatsApp autorisé par l’équipe.':'Vérifiez votre numéro WhatsApp pour accéder au formulaire et à votre suivi.'}</p>
+    <p>Vérifiez votre numéro WhatsApp pour accéder au formulaire et à votre suivi.</p>
     <button type="button" className="primary" disabled={busy||!config.whatsappAuth} onClick={()=>void start()}>{busy?'Ouverture d’AuthAction…':'Se connecter avec WhatsApp'}</button>
     {message&&<p className="error" role="alert">{message}</p>}
   </div>;

@@ -249,12 +249,10 @@ async function api(req:Request,env:Env,path:string,urlObject:URL):Promise<Respon
   }
   if(method==='POST'&&path==='/api/login') {
     await throttle(db,env,req,path,8);
-    const b=await input(z.object({username:clean(80),password:clean(200),code:optional(6),proof:optional(3000)}));
-    await turnstile(env,b.proof);
+    const b=await input(z.object({username:clean(80),password:clean(200),code:optional(6)}));
     const a=await one(db,'SELECT * FROM accounts WHERE username=? AND active=1',b.username.toLowerCase());
     const calculated=await password(b.password,a?.password.split('.')[0]??'0'.repeat(64));
     must(a && equal(a.password,calculated),'Identifiants ou code invalides.',401);
-    must(a.role==='admin'||!requiresWhatsApp(env),'Utilisez la connexion professionnelle avec WhatsApp.',403);
     if(a.role==='admin') {
       const secret=await unseal(env.CONTACT_KEY,a.totp);
       must(await totp(secret,b.code),'Identifiants ou code invalides.',401);
@@ -300,7 +298,7 @@ async function api(req:Request,env:Env,path:string,urlObject:URL):Promise<Respon
   }
   if(path.startsWith('/api/workspace')) {
     const professionalId=professional(actor,'association','observer');
-    must(!requiresWhatsApp(env)||actor?.whatsapp,'Connectez-vous à votre compte professionnel avec WhatsApp.',401);
+    must(!actor?.whatsapp,'Reconnectez-vous avec votre identifiant et votre mot de passe.',401);
     return workspace(env,req,path,q,input,actor!,professionalId);
   }
   if(path.startsWith('/api/admin/')) return admin(env,req,path,input,professional(actor,'admin'));
@@ -321,13 +319,12 @@ async function startHostedSignIn(env:Env,req:Request,input:Input,actor:Actor,ses
   must(provider,'La connexion WhatsApp n’est pas encore configurée.',503);
   must(actor?.role!=='admin','Déconnectez-vous de l’administration pour continuer.',403);
   const {purpose,returnTo}=await input(z.object({
-    purpose:z.enum(['parent','professional']).default('parent'),
+    purpose:z.literal('parent').default('parent'),
     returnTo:z.string().max(300).optional()
   }));
   await throttle(env.DB,env,req,'whatsapp-hosted-start',8,60);
   const browser=token(), state=token(), verifier=token(), age=600;
-  const target=purpose==='professional'?'/connexion':
-    returnTo && /^\/(?:deposer|soutenir)(?:\?dossier=[a-f0-9-]{36})?$/.test(returnTo)?returnTo:'/suivi';
+  const target=returnTo && /^\/(?:deposer|soutenir)(?:\?dossier=[a-f0-9-]{36})?$/.test(returnTo)?returnTo:'/suivi';
   try {
     await run(env.DB,`INSERT INTO whatsapp_hosted_signins(browser_hash,state_hash,verifier,expires,purpose,return_to,session_hash)
       VALUES(?,?,?,?,?,?,?)`,await digest(browser),await digest(state),verifier,now()+age,purpose,target,sessionHash);
@@ -383,14 +380,9 @@ async function openHostedSession(env:Env,url:URL,provider:NonNullable<ReturnType
   must(!sessionHash||actor,'La session précédente a expiré. Relancez la connexion.',401);
   const code=url.searchParams.get('code');
   must(!url.searchParams.has('error')&&code&&code.length<=4096,'AuthAction a annulé ou refusé la connexion.',401);
+  must(attempt.purpose==='parent','Utilisez votre identifiant et votre mot de passe pour l’espace professionnel.',403);
   const identity=await provider.identity(env.PUBLIC_ORIGIN+hostedCallback,code,attempt.verifier,url.searchParams.get('state')!);
   const phoneIndex=await mac(env.PHONE_INDEX_KEY,'phone:'+identity.phoneNumber);
-  if(attempt.purpose==='professional') {
-    const professional=await one(db,`SELECT a.id FROM whatsapp_professional_numbers w JOIN accounts a ON a.id=w.account_id
-      WHERE w.phone_index=? AND a.active=1 AND a.temporary=0 AND a.role IN ('association','observer')`,phoneIndex);
-    must(professional,'Ce numéro ne dispose pas d’un accès professionnel. Contactez l’équipe.',403);
-    return whatsappSession(env,null,professional.id,sessionHash,attempt.return_to,8*3600);
-  }
   must(!actor||actor.role==='parent','Déconnectez-vous de votre espace professionnel.',403);
   const providerId=await digest(provider.domain+':'+identity.userId);
   const linked=await one(db,`SELECT p.id,p.active,p.phone_index FROM whatsapp_parent_identities w
@@ -847,25 +839,7 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
     const b=await input(z.object({username:clean(80),role:z.enum(['observer','association'])}));
     const reference=id(), secret=token();
     await commit(reference,put(db,'INSERT INTO accounts(id,username,password,role) VALUES(?,?,?,?)',reference,b.username.toLowerCase(),await password(secret),b.role));
-    return result(requiresWhatsApp(env)?{reference}:{reference,temporaryPassword:secret});
-  } else if(command==='account-whatsapp') {
-    const b=await input(z.object({id:uuid,phone:optional(40)}));
-    lookup(await one(db,"SELECT id FROM accounts WHERE id=? AND role IN ('association','observer')",b.id));
-    let phoneIndex:string|null=null;
-    if(b.phone) {
-      try { phoneIndex=await mac(env.PHONE_INDEX_KEY,'phone:'+phone(b.phone)); }
-      catch { throw new Failure(422,'Numéro WhatsApp international invalide.'); }
-    }
-    if(phoneIndex) {
-      must(!await one(db,'SELECT account_id FROM whatsapp_professional_numbers WHERE phone_index=? AND account_id<>?',phoneIndex,b.id),
-        'Ce numéro est déjà associé à un autre compte professionnel.',409);
-      await commit(b.id,
-        put(db,`INSERT INTO whatsapp_professional_numbers(account_id,phone_index) VALUES(?,?)
-          ON CONFLICT(account_id) DO UPDATE SET phone_index=excluded.phone_index`,b.id,phoneIndex),
-        put(db,'UPDATE accounts SET temporary=0 WHERE id=?',b.id),
-        put(db,'DELETE FROM sessions WHERE account_id=?',b.id));
-    } else await commit(b.id,put(db,'DELETE FROM whatsapp_professional_numbers WHERE account_id=?',b.id),
-      put(db,'DELETE FROM sessions WHERE account_id=?',b.id));
+    return result({reference,temporaryPassword:secret});
   } else if(command==='account-access') {
     const b=await input(z.object({id:uuid,active:z.boolean(),reset:z.boolean().default(false)}));
     must(b.id!==account,'Utilisez les réglages de votre session.',422);

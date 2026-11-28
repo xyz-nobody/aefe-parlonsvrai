@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import {after,before,test} from 'node:test';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash,createHmac,randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {build} from 'esbuild';
+import {password,seal} from '../worker/security.ts';
 import {exportJWK,generateKeyPair,SignJWT} from 'jose';
 
 const origin='https://aefe-parlonsvrai.org';
 const school=randomUUID(), admin=randomUUID(), account=randomUUID();
+const secret='A'.repeat(64),adminPassword='Test admin password 2026';
 const adminCookie='__Host-aefe='+'a'.repeat(64);
 const hash=s=>createHash('sha256').update(s).digest('hex');
 let mf,db,providerChecks=0,session;
@@ -38,7 +40,7 @@ before(async()=>{
   const bundle=await build({entryPoints:['worker/index.ts'],bundle:true,format:'esm',platform:'browser',write:false});
   mf=new Miniflare(convertV4MiniflareOptions({
     modules:[{type:'ESModule',path:'index.mjs',contents:bundle.outputFiles[0].text}],compatibilityDate:'2026-11-27',d1Databases:['DB'],
-    bindings:{APP_ENV:'production',PUBLIC_ORIGIN:origin,CONTACT_KEY:' '+ 'A'.repeat(64)+'\n',PHONE_INDEX_KEY:'8'.repeat(64),
+    bindings:{APP_ENV:'production',PUBLIC_ORIGIN:origin,CONTACT_KEY:' '+secret+'\n',PHONE_INDEX_KEY:'8'.repeat(64),
       AUTHACTION_DOMAIN:'test.eu.authaction.com',AUTHACTION_CLIENT_ID:'spa-client',AUTHACTION_WHATSAPP_ONLY:'true'},
     outboundService:async req=>{
       const u=new URL(req.url);
@@ -68,6 +70,7 @@ before(async()=>{
   for(const file of (await readdir('migrations')).sort()) await db.exec((await readFile('migrations/'+file,'utf8')).replaceAll('\n',' '));
   await run("INSERT INTO schools(id,name,country,city,status,source) VALUES(?,'École','Maroc','Rabat','direct','https://example.org')",school);
   await run("INSERT INTO accounts(id,username,password,role,temporary) VALUES(?,'admin','unused','admin',0),(?,'observer','unused','observer',1)",admin,account);
+  await run('UPDATE accounts SET password=?,totp=? WHERE id=?',await password(adminPassword),await seal(secret,'A'.repeat(32)),admin);
   await run('INSERT INTO sessions(hash,account_id,expires) VALUES(?,?,?)',hash('a'.repeat(64)),admin,Math.floor(Date.now()/1000)+3600);
 });
 after(async()=>{await mf?.dispose();});
@@ -105,7 +108,11 @@ test('Le dépôt exige WhatsApp sans captcha en production et la session donne a
   const previousChecks=providerChecks;
   assert.equal((await finish(attempt,{state:'f'.repeat(64)})).headers.get('Location'),'/suivi?wa_error=retry');
   assert.equal(providerChecks,previousChecks);
+  verifiedPhone=false;
+  username='+33698765432';
   const verified=await finish(attempt);
+  verifiedPhone=true;
+  username=undefined;
   assert.equal(verified.status,303);
   assert.equal(verified.headers.get('Location'),'/suivi');
   session=cookie(verified,'__Host-aefe');
@@ -127,23 +134,35 @@ test('Le dépôt exige WhatsApp sans captcha en production et la session donne a
   assert.equal((await one('SELECT COUNT(*) FROM whatsapp_parent_identities'))['COUNT(*)'],1);
 });
 
-test('Un accès professionnel exige une autorisation et sa révocation ferme les sessions',async()=>{
-  verifiedPhone=false;
-  username='+33698765432';
-  const unbound=await start('professional');
-  assert.equal((await finish(unbound)).headers.get('Location'),'/connexion?wa_error=access');
-  assert.equal((await request('/admin/account-whatsapp',{id:account,phone:'+33698765432'},adminCookie)).status,200);
-  const allowed=await start('professional');
-  const authenticated=await finish(allowed);
-  assert.equal(authenticated.headers.get('Location'),'/connexion');
-  const professional=cookie(authenticated,'__Host-aefe');
+test('Les comptes professionnels utilisent un mot de passe temporaire, sans CAPTCHA',async()=>{
+  assert.equal((await start('professional')).status,422);
+  const created=await request('/admin/account',{username:'Nouvel-observateur',role:'observer'},adminCookie);
+  assert.equal(created.status,200);
+  assert.ok(created.json.temporaryPassword);
+  const credentials={username:'Nouvel-observateur',password:created.json.temporaryPassword};
+  const initial=await request('/login',credentials);
+  assert.equal(initial.status,200);
+  const professional=cookie(initial,'__Host-aefe');
+  assert.equal((await request('/workspace',undefined,professional)).status,403);
+  const next='Nouveau mot de passe solide';
+  assert.equal((await request('/password',{current:credentials.password,next},professional)).status,200);
   assert.equal((await request('/workspace',undefined,professional)).status,200);
   assert.equal((await request('/workspace/position',{},professional)).status,403);
-  assert.equal((await request('/admin/account-whatsapp',{id:account,phone:''},adminCookie)).status,200);
+  assert.equal((await request('/admin/account-access',{id:created.json.reference,active:false},adminCookie)).status,200);
   assert.equal((await request('/workspace',undefined,professional)).status,403);
   assert.equal((await request('/session',undefined,session)).json.role,'parent');
-  verifiedPhone=true;
-  username=undefined;
+});
+
+test('La connexion administrateur conserve le TOTP et accepte une requête sans CAPTCHA',async()=>{
+  const credentials={username:'admin',password:adminPassword};
+  assert.equal((await request('/login',credentials)).status,401);
+  const counter=Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)));
+  const result=createHmac('sha1',Buffer.alloc(20)).update(counter).digest();
+  const offset=result.at(-1)&15;
+  const code=String((result.readUInt32BE(offset)&0x7fffffff)%1000000).padStart(6,'0');
+  assert.equal((await request('/login',{...credentials,code})).status,200);
+  assert.equal((await request('/login',{...credentials,code})).status,401);
 });
 
 test('Un soutien WhatsApp reste en attente et peut être retiré avant comptabilisation',async()=>{

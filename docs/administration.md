@@ -3,7 +3,7 @@
 ## Ouvrir l’administration
 
 1. Si aucun administrateur n’existe, suivez [Premier administrateur](../README.md#premier-administrateur). Le script initialise un identifiant, un mot de passe et un code à usage unique via une application TOTP.
-2. Ouvrez `/connexion` et dépliez **Connexion administrateur**. Saisissez l’identifiant, le mot de passe et le code TOTP en cours. En production, la connexion administrateur utilise également Turnstile.
+2. Ouvrez `/connexion` et dépliez **Connexion administrateur**. Saisissez l’identifiant, le mot de passe et le code TOTP en cours.
 3. Cliquez sur **Ouvrir mon espace** pour accéder à `/administration`.
 
 ## Créer un accès professionnel
@@ -12,7 +12,7 @@ Dans **Opérations → Créer un compte individuel**, choisissez **Représentant
 
 - **Représentant d’association**. Créez ou sélectionnez l’association, activez son **Rattachement association – établissement**, puis ajoutez un **Mandat d’association** au compte pour cet établissement. Répétez le mandat pour chaque établissement concerné.
 - **Observateur**. Utilisez **Habilitation observateur** pour consigner la vérification et préciser la catégorie, les périmètres et l’échéance éventuelle. Saisissez un périmètre par ligne, par exemple `country:Maroc` ou `school:<identifiant de l’établissement>`.
-- **Connexion du titulaire**. Utilisez **Autoriser ou retirer un numéro WhatsApp** avec l’identifiant du compte et le numéro confirmé en privé. Le titulaire ouvre ensuite `/connexion` et choisit **Se connecter avec WhatsApp** pour accéder à `/espace`.
+- **Connexion du titulaire**. Transmettez-lui son identifiant et son mot de passe temporaire en privé. Il utilise le formulaire **Associations et observateurs** sur `/connexion` et renouvelle son mot de passe avant d’ouvrir `/espace`. Pour un compte auparavant connecté par WhatsApp, utilisez **Compte, suspension et récupération** pour générer un mot de passe temporaire.
 
 Pour un parent, le dépôt et le suivi passent par la connexion WhatsApp de la plateforme. L’équipe vérifie ensuite la qualité et le lien déclarés.
 
@@ -38,7 +38,7 @@ Les lectures privées appliquent les règles SQL sur le binding D1 principal. Le
 
 Le Worker utilise AuthAction pour confirmer le contrôle du numéro WhatsApp. La qualité de parent et le lien avec l’établissement restent vérifiés séparément. Le parent peut suivre sa demande dès la connexion. Les soutiens restent en attente avant vérification de son lien avec le réseau. Les documents publics restent soumis au consentement explicite et à la modération.
 
-Pour les représentants ou observateurs déjà habilités, choisissez **Autoriser ou retirer un numéro WhatsApp**. Renseignez l’identifiant du compte et un numéro confirmé en privé. Un numéro vide retire l’accès, et toute réassociation révoque les sessions précédentes. L’accès à chaque dossier dépend toujours du mandat ou du périmètre et du consentement du parent. Consultez le [README](../README.md#connexion-avec-whatsapp-authaction) pour les paramètres du Worker.
+Consultez le [README](../README.md#connexion-avec-whatsapp-authaction) pour les paramètres WhatsApp du Worker.
 
 ## Vérifier en conversation privée
 
