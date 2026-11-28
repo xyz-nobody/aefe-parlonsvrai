@@ -1,16 +1,17 @@
 import { z } from 'zod';
+import { authAction,type AuthActionConfig } from './authaction';
 import { bytes,digest,equal,mac,now,password,phone,seal,token,totp,unseal } from './security';
 import { granted,publicVersion,publicWhere,sharedWhere,tableFor } from './policy';
 import { calculate,type CohortRow } from './kpi';
 
-interface Env {
+interface Env extends AuthActionConfig {
   DB:D1Database; ASSETS:Fetcher; APP_ENV:string; PUBLIC_ORIGIN:string;
   CONTACT_KEY:string; PHONE_INDEX_KEY:string; BOOTSTRAP_TOKEN?:string;
   TURNSTILE_SITE_KEY?:string; TURNSTILE_SECRET?:string;
   META_APP_SECRET?:string; META_VERIFY_TOKEN?:string; META_ACCESS_TOKEN?:string; META_PHONE_ID?:string; META_GRAPH_VERSION?:string; META_TEMPLATE?:string; META_TEMPLATE_LANGUAGE?:string;
 }
 type Row = Record<string,any>;
-type Actor = { id:string; role:string; temporary:number } | null;
+type Actor = { id:string; role:string; temporary:number; whatsapp?:boolean; verified?:boolean } | null;
 const id = () => crypto.randomUUID();
 const clean = (max=200) => z.string().trim().min(1).max(max);
 const text = clean(12000);
@@ -46,7 +47,7 @@ const settings = async (db:D1Database) => Object.fromEntries((await all(db,'SELE
 const int = (value:string|undefined,fallback:number,min:number,max:number) => Math.max(min,Math.min(max,Math.floor(Number(value)||fallback)));
 const audit = (db:D1Database,actor:string,action:string,target:string) => put(db,'INSERT INTO audit(actor,action,target) VALUES(?,?,?)',actor,action,target);
 const cookieName = (e:Env) => e.APP_ENV==='local' ? 'aefe_local' : '__Host-aefe';
-const cookie = (e:Env,value:string,age:number) => `${cookieName(e)}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${e.APP_ENV==='local'?'':'; Secure'}`;
+const cookie = (e:Env,value:string,age:number,name=cookieName(e)) => `${name}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${e.APP_ENV==='local'?'':'; Secure'}`;
 const owner = (a:Actor) => { must(a?.role==='parent'); return a.id; };
 const professional = (a:Actor,...allowed:string[]) => { must(a && allowed.includes(a.role) && !a.temporary); return a.id; };
 function today() { return new Date().toISOString().slice(0,10); }
@@ -165,15 +166,15 @@ async function api(req:Request,env:Env,path:string,urlObject:URL):Promise<Respon
   const sessionHash=sessionSecret && /^[0-9a-f]{64}$/.test(sessionSecret)?await digest(sessionSecret):null;
   const getActor=async ():Promise<Actor> => {
     if(!sessionHash) return null;
-    const s=await one(db,`SELECT p.id parent,a.id account,a.role,a.temporary
-      FROM sessions s LEFT JOIN parents p ON p.id=s.parent_id AND p.active=1 AND p.verified_at IS NOT NULL
+    const s=await one(db,`SELECT p.id parent,p.verified_at,s.auth_method,a.id account,a.role,a.temporary
+      FROM sessions s LEFT JOIN parents p ON p.id=s.parent_id AND p.active=1 AND (p.verified_at IS NOT NULL OR s.auth_method='whatsapp')
       LEFT JOIN accounts a ON a.id=s.account_id AND a.active=1 WHERE s.hash=? AND s.expires>?`,sessionHash,now());
-    return s?.parent ? {id:s.parent,role:'parent',temporary:0} : s?.account ? {id:s.account,role:s.role,temporary:s.temporary} : null;
+    return s?.parent ? {id:s.parent,role:'parent',temporary:0,whatsapp:s.auth_method==='whatsapp',verified:!!s.verified_at} : s?.account ? {id:s.account,role:s.role,temporary:s.temporary,whatsapp:s.auth_method==='whatsapp'} : null;
   };
   if(method==='GET'&&path==='/api/config') {
     const s=await settings(db);
     const summary=await one(db,`SELECT COUNT(*) schools,COUNT(DISTINCT country) countries,MAX(imported_at) imported_at,SUM(status<>'unknown') statuses FROM schools WHERE active=1`);
-    return json({publisher:s.publisher??'',associationLabel:s.association_label??'Associations de parents d’élèves',turnstile:env.TURNSTILE_SITE_KEY??'',summary,natures:configuredNatures(s.outreach_natures),retention:int(s.retention_days,365,30,3650),local:env.APP_ENV==='local'});
+    return json({publisher:s.publisher??'',associationLabel:s.association_label??'Associations de parents d’élèves',turnstile:env.TURNSTILE_SITE_KEY??'',summary,natures:configuredNatures(s.outreach_natures),retention:int(s.retention_days,365,30,3650),whatsappAuth:!!authAction(env),requireWhatsapp:requiresWhatsApp(env),local:env.APP_ENV==='local'});
   }
   if(method==='GET'&&path==='/api/directory/legal-references') {
     return json(await all(db,`SELECT id,country,title,scope,source_url,source_label,parliament_url,verified_on
@@ -246,6 +247,7 @@ async function api(req:Request,env:Env,path:string,urlObject:URL):Promise<Respon
     const a=await one(db,'SELECT * FROM accounts WHERE username=? AND active=1',b.username.toLowerCase());
     const calculated=await password(b.password,a?.password.split('.')[0]??'0'.repeat(64));
     must(a && equal(a.password,calculated),'Identifiants ou code invalides.',401);
+    must(a.role==='admin'||!requiresWhatsApp(env),'Utilisez la connexion professionnelle avec WhatsApp.',403);
     if(a.role==='admin') {
       const secret=await unseal(env.CONTACT_KEY,a.totp);
       must(await totp(secret,b.code),'Identifiants ou code invalides.',401);
@@ -268,6 +270,9 @@ async function api(req:Request,env:Env,path:string,urlObject:URL):Promise<Respon
     return json({ok:true},200,{'Set-Cookie':cookie(env,secret,age)});
   }
   const actor=await getActor();
+  if(method==='POST'&&(path==='/api/auth/whatsapp/start'||path==='/api/auth/whatsapp/finish')) {
+    return whatsappAuthentication(env,req,path,input,actor,sessionHash);
+  }
   if(method==='POST'&&path==='/api/password') {
     must(actor && actor.role!=='parent');
     const b=await input(z.object({current:clean(200),next:z.string().min(15).max(200)}));
@@ -281,9 +286,13 @@ async function api(req:Request,env:Env,path:string,urlObject:URL):Promise<Respon
     return json({ok:true});
   }
   if(method==='POST'&&(path==='/api/submit'||path==='/api/support')) return submit(req,env,path,input,actor);
-  if(path.startsWith('/api/parent/')) return parentRoutes(env,req,path,input,owner(actor));
+  if(path.startsWith('/api/parent/')) {
+    must(!requiresWhatsApp(env)||actor?.whatsapp,'Connectez-vous avec WhatsApp pour ouvrir votre suivi.',401);
+    return parentRoutes(env,req,path,input,owner(actor));
+  }
   if(path.startsWith('/api/workspace')) {
     const professionalId=professional(actor,'association','observer');
+    must(!requiresWhatsApp(env)||actor?.whatsapp,'Connectez-vous à votre compte professionnel avec WhatsApp.',401);
     return workspace(env,req,path,q,input,actor!,professionalId);
   }
   if(path.startsWith('/api/admin/')) return admin(env,req,path,input,professional(actor,'admin'));
@@ -296,11 +305,92 @@ async function casePositions(db:D1Database,record:string,school:string) {
     JOIN association_schools a ON a.association_id=p.id LEFT JOIN positions s ON s.association_id=p.id AND s.request_id=?
     WHERE a.school_id=? AND p.active=1 AND a.active=1 ORDER BY p.name`,record,school);
 }
+const requiresWhatsApp=(env:Env)=>env.APP_ENV!=='local'||!!authAction(env);
+async function whatsappAuthentication(env:Env,req:Request,path:string,input:Input,actor:Actor,sessionHash:string|null) {
+  const provider=authAction(env);
+  must(provider,'La connexion WhatsApp n’est pas encore configurée.',503);
+  must(actor?.role!=='admin','Déconnectez-vous de l’administration pour continuer.',403);
+  const db=env.DB;
+  const name=env.APP_ENV==='local'?'aefe_whatsapp':'__Host-aefe-whatsapp';
+  if(path.endsWith('/start')) {
+    await throttle(db,env,req,path,8);
+    const {proof,purpose}=await input(z.object({proof:optional(3000),purpose:z.enum(['parent','professional']).default('parent')}));
+    await turnstile(env,proof);
+    const start=await provider.start();
+    const secret=token(), expiry=Math.min(now()+600,Math.floor(Date.parse(start.expiresAt)/1000));
+    must(expiry>now(),'La connexion WhatsApp a expiré.',409);
+    await run(db,'INSERT INTO whatsapp_signins(browser_hash,transaction_id,expires,purpose) VALUES(?,?,?,?)',
+      await digest(secret),start.transactionId,expiry,purpose);
+    return json({webUrl:start.webUrl,expiresAt:expiry*1000},200,{'Set-Cookie':cookie(env,secret,expiry-now(),name)});
+  }
+  await throttle(db,env,req,path,320);
+  const browser=req.headers.get('Cookie')?.split(/; */).find(value=>value.startsWith(name+'='))?.slice(name.length+1)??'';
+  must(/^[a-f0-9]{64}$/.test(browser),'Démarrez une connexion WhatsApp sur cet appareil.',401);
+  const hash=await digest(browser);
+  const attempt=await one(db,'SELECT transaction_id,purpose FROM whatsapp_signins WHERE browser_hash=? AND expires>?',hash,now());
+  must(attempt,'Connexion WhatsApp expirée. Relancez-la.',401);
+  const status=await provider.status(attempt.transaction_id);
+  if(status.status==='pending') return json({status:'pending'});
+  must(status.status==='verified','Connexion WhatsApp expirée. Relancez-la.',401);
+  const claim=await run(db,'DELETE FROM whatsapp_signins WHERE browser_hash=? AND expires>?',hash,now());
+  must(claim.meta.changes===1,'Connexion déjà utilisée. Relancez-la.',409);
+  const identity=await provider.verify(status.nonce);
+  const phoneIndex=await mac(env.PHONE_INDEX_KEY,'phone:'+identity.phoneNumber);
+  if(attempt.purpose==='professional') {
+    const professional=await one(db,`SELECT a.id FROM whatsapp_professional_numbers w JOIN accounts a ON a.id=w.account_id
+      WHERE w.phone_index=? AND a.active=1 AND a.temporary=0 AND a.role IN ('association','observer')`,phoneIndex);
+    must(professional,'Ce numéro ne dispose pas d’un accès professionnel. Contactez l’équipe.',403);
+    return whatsappSession(env,null,professional.id,sessionHash,name,8*3600);
+  }
+  must(!actor||actor.role==='parent','Déconnectez-vous de votre espace professionnel.',403);
+  const providerId=await digest(provider.domain+':'+identity.userId);
+  const linked=await one(db,`SELECT p.id,p.active,p.phone_index FROM whatsapp_parent_identities w
+    JOIN parents p ON p.id=w.parent_id WHERE w.provider_identity=?`,providerId);
+  let parent=linked?.id;
+  if(linked) {
+    must(linked.active&&equal(linked.phone_index,phoneIndex),'Contactez l’équipe pour rétablir cet accès.',403);
+    must(!actor||actor.id===linked.id,'Le numéro ne correspond pas à votre session actuelle.',409);
+  } else {
+    const previous=await one(db,'SELECT id,active FROM parents WHERE phone_index=? AND verified_at IS NOT NULL',phoneIndex);
+    if(previous) must(previous.active&&actor?.id===previous.id&&actor?.verified,
+      'Ce numéro est associé à un dossier existant. Ouvrez d’abord votre lien personnel ou demandez à l’équipe de vous en transmettre un.',409);
+    must(!actor||actor.id===previous?.id,'Le numéro ne correspond pas à votre session actuelle.',409);
+    parent=previous?.id??id();
+    const contact=previous?null:await seal(env.CONTACT_KEY,{first:identity.name??'',last:'',phone:identity.phoneNumber});
+    try {
+      await db.batch([
+        ...(!previous?[put(db,'INSERT INTO parents(id,phone_index,contact) VALUES(?,?,?)',parent,phoneIndex,contact)]:[]),
+        put(db,'INSERT INTO whatsapp_parent_identities(provider_identity,parent_id) VALUES(?,?)',providerId,parent)
+      ]);
+    } catch(error) {
+      const concurrent=await one(db,`SELECT p.id FROM whatsapp_parent_identities w JOIN parents p ON p.id=w.parent_id
+        WHERE w.provider_identity=? AND p.active=1 AND p.phone_index=?`,providerId,phoneIndex);
+      if(!concurrent || (actor&&concurrent.id!==actor.id)) throw error;
+      parent=concurrent.id;
+    }
+  }
+  must(parent);
+  const cfg=await settings(db);
+  return whatsappSession(env,parent,null,sessionHash,name,int(cfg.parent_session_hours,168,1,168)*3600);
+}
+async function whatsappSession(env:Env,parent:string|null,account:string|null,sessionHash:string|null,name:string,age:number) {
+  const db=env.DB, secret=token();
+  await db.batch([
+    put(db,"INSERT INTO sessions(hash,parent_id,account_id,expires,auth_method) VALUES(?,?,?,?,'whatsapp')",await digest(secret),parent,account,now()+age),
+    ...(sessionHash?[put(db,'DELETE FROM sessions WHERE hash=?',sessionHash)]:[])
+  ]);
+  const headers=new Headers();
+  headers.append('Set-Cookie',cookie(env,secret,age));
+  headers.append('Set-Cookie',cookie(env,'',0,name));
+  return json({status:'signed_in'},200,headers);
+}
+
 const contactSchema=z.object({first:clean(80),last:clean(80),phone:clean(40),relationship:clean(200),contact:z.literal(true)});
 async function submit(req:Request,env:Env,path:string,input:Input,actor:Actor) {
   must(!actor||actor.role==='parent');
+  must(!requiresWhatsApp(env)||actor?.whatsapp,'Connectez-vous avec WhatsApp avant d’envoyer votre demande.',401);
   const db=env.DB;
-  const b=await input(z.object({key:uuid,contact:contactSchema.optional(),proof:optional(3000),school:uuid.optional(),category:z.enum(caseCategories).optional(),title:clean(180).optional(),original:text.optional(),desired:text.optional(),consent:selection.optional(),request:uuid.optional(),abbreviated:z.boolean().default(false)}));
+  const b=await input(z.object({key:uuid,contact:contactSchema.optional(),proof:optional(3000),school:uuid.optional(),category:z.enum(caseCategories).optional(),title:clean(180).optional(),original:text.optional(),desired:text.optional(),consent:selection.optional(),request:uuid.optional(),abbreviated:z.boolean().default(false),relationship:optional(200)}));
   const key=await digest(path+':'+(actor?.id??'public')+':'+b.key);
   const existing=await one(db,'SELECT reference FROM idempotency WHERE id=?',key);
   if(existing) return json({reference:existing.reference});
@@ -319,31 +409,39 @@ async function submit(req:Request,env:Env,path:string,input:Input,actor:Actor) {
   if(path==='/api/support') {
     must(b.request,'Référence manquante.',422);
     const item=lookup(await one(db,caseQuery()+' AND r.id=?',b.request));
-    reference=actor?item.id:id();
-    if(!actor) {
+    reference=actor?.verified?item.id:id();
+    if(!actor?.verified) {
       must(b.school,'Établissement requis.',422);
       await verifySchool(db,b.school);
-      writes.push(put(db,'INSERT INTO support_queue(id,parent_id,request_id,school_id,abbreviated) VALUES(?,?,?,?,?)',reference,parent,item.id,b.school,+b.abbreviated));
+      const pending=await one(db,"SELECT id FROM support_queue WHERE parent_id=? AND request_id=? AND state IN ('pending','incomplete')",parent,item.id);
+      if(pending) return json({reference:pending.id});
+      writes.push(put(db,`INSERT INTO support_queue(id,parent_id,request_id,school_id,abbreviated)
+        SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM support_queue WHERE parent_id=? AND request_id=? AND state IN ('pending','incomplete'))`,
+        reference,parent,item.id,b.school,+(!actor?.whatsapp&&b.abbreviated),parent,item.id));
+      writes.push(put(db,`INSERT INTO idempotency(id,reference) SELECT ?,id FROM support_queue WHERE parent_id=? AND request_id=?
+        AND state IN ('pending','incomplete') LIMIT 1`,key,parent,item.id));
     } else {
       const p=lookup(await one(db,'SELECT contact FROM parents WHERE id=?',parent));
       const c=b.abbreviated?await unseal(env.CONTACT_KEY,p.contact):null;
       writes.push(put(db,`INSERT INTO supports(request_id,parent_id,abbreviated) VALUES(?,?,?)
-        ON CONFLICT(request_id,parent_id) DO UPDATE SET active=1,abbreviated=excluded.abbreviated`,item.id,parent,c?c.first+' '+[...c.last][0]+'.':null));
+        ON CONFLICT(request_id,parent_id) DO UPDATE SET active=1,abbreviated=excluded.abbreviated`,item.id,parent,c?.first&&c?.last?c.first+' '+[...c.last][0]+'.':null));
     }
   } else {
     must(b.school&&b.category&&b.title&&b.original&&b.desired&&b.consent,'Complétez les champs du dossier.',422);
     await verifySchool(db,b.school);
     writes.push(put(db,`INSERT INTO requests(id,parent_id,school_id,category,title,original,desired,relationship,contact_confirmed,parent_verified,publication) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-      reference,parent,b.school,b.category,b.title,b.original,b.desired,b.contact?.relationship??'Parent vérifié',+!!actor,+!!actor,b.consent.public?'proposed':'private'));
+      reference,parent,b.school,b.category,b.title,b.original,b.desired,b.contact?.relationship||(b.relationship||'Parent déclaré'),+!!actor,+!!actor?.verified,b.consent.public?'proposed':'private'));
     writes.push(...await consentWrites(db,'case',reference,parent,b.school,b.consent));
   }
-  writes.push(put(db,'INSERT INTO idempotency(id,reference) VALUES(?,?)',key,reference));
+  const queued=path==='/api/support'&&!actor?.verified;
+  if(!queued) writes.push(put(db,'INSERT INTO idempotency(id,reference) VALUES(?,?)',key,reference));
   try { await db.batch(writes); }
   catch(e) {
     const retry=await one(db,'SELECT reference FROM idempotency WHERE id=?',key);
     if(retry) return json({reference:retry.reference});
     throw e;
   }
+  if(queued) reference=(await one(db,'SELECT reference FROM idempotency WHERE id=?',key))?.reference??reference;
   return json({reference},201);
 }
 const party=z.object({name:clean(180),email:z.union([z.email().max(254),z.literal('')]).optional().default('')});
@@ -365,7 +463,10 @@ async function parentRoutes(env:Env,req:Request,path:string,input:Input,parent:s
       r.consents=await all(db,'SELECT audience FROM consents WHERE kind=? AND record_id=? AND granted=1',kind,r.id);
       r.versions=await all(db,"SELECT id,title,body,details,snapshot,approved_at,validated_at FROM versions WHERE kind=? AND record_id=? AND audience='public' AND withdrawn_at IS NULL ORDER BY rowid DESC",kind,r.id);
     }
-    return json({cases,outreach,supports});
+    const pendingSupports=await all(db,`SELECT s.request_id,v.title FROM support_queue s
+      JOIN requests r ON r.id=s.request_id JOIN versions v ON ${publicVersion('case')}
+      WHERE s.parent_id=? AND s.state IN ('pending','incomplete') AND ${publicWhere('case')} GROUP BY s.request_id,v.title`,parent);
+    return json({cases,outreach,supports,pendingSupports});
   }
   if(method==='POST'&&path==='/api/parent/outreach') {
     const b=await input(z.object({school:uuid,request:uuid.optional(),nature:clean(60),channel:z.enum(channel),subject:clean(180),summary:text,sent:date,
@@ -386,7 +487,10 @@ async function parentRoutes(env:Env,req:Request,path:string,input:Input,parent:s
   }
   if(method==='POST'&&path==='/api/parent/withdraw-support') {
     const b=await input(z.object({request:uuid}));
-    await run(db,'UPDATE supports SET active=0,abbreviated=NULL WHERE parent_id=? AND request_id=?',parent,b.request);
+    await db.batch([
+      put(db,'UPDATE supports SET active=0,abbreviated=NULL WHERE parent_id=? AND request_id=?',parent,b.request),
+      put(db,"UPDATE support_queue SET state='withdrawn' WHERE parent_id=? AND request_id=? AND state IN ('pending','incomplete')",parent,b.request)
+    ]);
     return json({ok:true});
   }
   const match=path.match(/^\/api\/parent\/(case|outreach)\/([^/]+)\/(consent|propose|approve|complement|event|rating|meeting)$/);
@@ -606,7 +710,25 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
     const b=await input(z.object({username:clean(80),role:z.enum(['observer','association'])}));
     const reference=id(), secret=token();
     await commit(reference,put(db,'INSERT INTO accounts(id,username,password,role) VALUES(?,?,?,?)',reference,b.username.toLowerCase(),await password(secret),b.role));
-    return result({reference,temporaryPassword:secret});
+    return result(requiresWhatsApp(env)?{reference}:{reference,temporaryPassword:secret});
+  } else if(command==='account-whatsapp') {
+    const b=await input(z.object({id:uuid,phone:optional(40)}));
+    lookup(await one(db,"SELECT id FROM accounts WHERE id=? AND role IN ('association','observer')",b.id));
+    let phoneIndex:string|null=null;
+    if(b.phone) {
+      try { phoneIndex=await mac(env.PHONE_INDEX_KEY,'phone:'+phone(b.phone)); }
+      catch { throw new Failure(422,'Numéro WhatsApp international invalide.'); }
+    }
+    if(phoneIndex) {
+      must(!await one(db,'SELECT account_id FROM whatsapp_professional_numbers WHERE phone_index=? AND account_id<>?',phoneIndex,b.id),
+        'Ce numéro est déjà associé à un autre compte professionnel.',409);
+      await commit(b.id,
+        put(db,`INSERT INTO whatsapp_professional_numbers(account_id,phone_index) VALUES(?,?)
+          ON CONFLICT(account_id) DO UPDATE SET phone_index=excluded.phone_index`,b.id,phoneIndex),
+        put(db,'UPDATE accounts SET temporary=0 WHERE id=?',b.id),
+        put(db,'DELETE FROM sessions WHERE account_id=?',b.id));
+    } else await commit(b.id,put(db,'DELETE FROM whatsapp_professional_numbers WHERE account_id=?',b.id),
+      put(db,'DELETE FROM sessions WHERE account_id=?',b.id));
   } else if(command==='account-access') {
     const b=await input(z.object({id:uuid,active:z.boolean(),reset:z.boolean().default(false)}));
     must(b.id!==account,'Utilisez les réglages de votre session.',422);
@@ -631,6 +753,7 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
     const b=await input(z.object({kind:z.enum(['case','outreach','support']),id:uuid,state:z.enum(review),contact:z.boolean().default(false),parent:z.boolean().default(false),admissible:z.boolean().default(false),method:clean(800),notes:optional(1500),confirmedExisting:uuid.optional()}));
     const table=b.kind==='support'?'support_queue':tableFor(b.kind);
     const r=lookup(await one(db,`SELECT * FROM ${table} WHERE id=?`,b.id));
+    must(b.kind!=='support'||r.state!=='withdrawn','Ce soutien a été retiré.',409);
     const p=lookup(await one(db,'SELECT * FROM parents WHERE id=? AND active=1',r.parent_id));
     const verified=b.state==='verified';
     if(verified&&b.kind!=='outreach') must(b.contact&&b.parent&&b.admissible,'Confirmez séparément les trois contrôles.',422);
@@ -649,7 +772,7 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
       writes.push(put(db,'UPDATE support_queue SET state=?,parent_id=? WHERE id=?',b.state,parent,b.id));
       if(verified) {
         const c=r.abbreviated?await unseal(env.CONTACT_KEY,p.contact):null;
-        writes.push(put(db,'INSERT OR IGNORE INTO supports(request_id,parent_id,abbreviated) VALUES(?,?,?)',r.request_id,parent,c?c.first+' '+[...c.last][0]+'.':null));
+        writes.push(put(db,'INSERT OR IGNORE INTO supports(request_id,parent_id,abbreviated) VALUES(?,?,?)',r.request_id,parent,c?.first&&c?.last?c.first+' '+[...c.last][0]+'.':null));
       }
     }
     await commit(b.id,...writes);
@@ -827,6 +950,7 @@ export default {
     const retention=int(cfg.retention_days,365,30,3650);
     await env.DB.batch([
       put(env.DB,'DELETE FROM sessions WHERE expires<=?',time),
+      put(env.DB,'DELETE FROM whatsapp_signins WHERE expires<=?',time),
       put(env.DB,'DELETE FROM parent_links WHERE expires<=? OR revoked=1',time),
       put(env.DB,'DELETE FROM rate_limits WHERE expires<=?',time),
       put(env.DB,"DELETE FROM idempotency WHERE created_at<datetime('now','-2 days')"),

@@ -1,5 +1,6 @@
+import { WhatsAppSignIn } from './whatsapp-signin';
 import { useState } from 'react';
-import { Challenge,Field,Load,Page,Select,WhatsApp,dateLabel,follow,formData,identityCategories,stance,statuses,useData,useMutation,verification,type Row } from './common';
+import { Challenge,Field,Load,Page,Select,WhatsApp,dateLabel,follow,formData,identityCategories,stance,statuses,useConfig,useData,useMutation,verification,type Row } from './common';
 import { DirectoryImport } from './directory-import';
 import { KpiCards } from './public';
 
@@ -13,18 +14,20 @@ function Logout(){
 }
 export function SignIn(){
   const session=useData('/session');
+  const config=useConfig();
   const m=useMutation();
   const [proof,set]=useState(''),[attempt,retry]=useState(0);
-  return <Page title="Connexion professionnelle" intro="Les comptes individuels sont créés par l’équipe après vérification."><Load state={session}>{a=>a&&a.role!=='parent'?<><div className="buttons">{!a.temporary&&<a className="button primary" href={a.role==='admin'?'/administration':'/espace'}>Ouvrir mon espace</a>}<Logout/></div><Password/></>:<form className="card form" onSubmit={e=>void m.send('/login',{...formData(e),proof},()=>session.refresh()).finally(()=>retry(n=>n+1))}><Field label="Identifiant"><input name="username" autoComplete="username" required/></Field><Field label="Mot de passe"><input name="password" type="password" autoComplete="current-password" required/></Field><Field label="Code de l’application d’authentification (administration)"><input name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6}/></Field><Challenge change={set} attempt={attempt}/><button className="primary" disabled={m.busy}>Se connecter</button>{m.status}<WhatsApp/></form>}</Load></Page>;
+  return <Page title="Connexion professionnelle" intro="Les comptes individuels sont créés par l’équipe après vérification."><Load state={session}>{a=>a&&a.role!=='parent'&&(a.role==='admin'||a.whatsapp||config.requireWhatsapp===false)?<><div className="buttons">{!a.temporary&&<a className="button primary" href={a.role==='admin'?'/administration':'/espace'}>Ouvrir mon espace</a>}<Logout/></div><>{(!a.whatsapp||a.role==='admin')&&<Password/>}</></>:<>{config.requireWhatsapp!==false&&<WhatsAppSignIn purpose="professional"/>}<details className="record" open={config.requireWhatsapp===false}><summary>Connexion administrateur</summary><form className="card form" onSubmit={e=>void m.send('/login',{...formData(e),proof},()=>session.refresh()).finally(()=>retry(n=>n+1))}><Field label="Identifiant"><input name="username" autoComplete="username" required/></Field><Field label="Mot de passe"><input name="password" type="password" autoComplete="current-password" required/></Field><Field label="Code de l’application d’authentification (administration)"><input name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6}/></Field><Challenge change={set} attempt={attempt}/><button className="primary" disabled={m.busy}>Se connecter</button>{m.status}<WhatsApp/></form></details></>}</Load></Page>;
 }
 export function Professional(){
   const session=useData('/session');
-  return <Page title="Espace professionnel"><Load state={session}>{a=>!a||!['observer','association'].includes(a.role)||a.temporary?<a href="/connexion">Accéder à la connexion professionnelle</a>:<Workspace role={a.role}/>}</Load></Page>;
+  const config=useConfig();
+  return <Page title="Espace professionnel"><Load state={session}>{a=>!a||!['observer','association'].includes(a.role)||a.temporary||(config.requireWhatsapp!==false&&!a.whatsapp)?<a href="/connexion">Accéder à la connexion professionnelle</a>:<Workspace role={a.role}/>}</Load></Page>;
 }
 function Workspace({role}:{role:string}){
   const data=useData('/workspace'), metrics=useData('/workspace/kpis');
   const m=useMutation();
-  return <><div className="buttons"><a href="/connexion">Gérer mon mot de passe</a><Logout/></div>{role==='observer'&&<p>Lecture seule. Toute mise en relation avec un parent passe par l’équipe.</p>}
+  return <><div className="buttons"><Logout/></div>{role==='observer'&&<p>Lecture seule. Toute mise en relation avec un parent passe par l’équipe.</p>}
     <Load state={data}>{(d:Row)=><>{[['case','Doléances partagées'],['outreach','Démarches partagées']].map(([key,label])=><section key={key}><h2>{label}</h2>{d[key].length?d[key].map((r:Row)=><details className="record" key={r.id}><summary>{r.title} · {r.school}</summary><p>{r.country} · {r.city}</p><p className="preline">{r.body}</p><p className="preline">{r.details}</p><p>Version contrôlée le {dateLabel(r.validated_at)}</p>{role==='association'&&key==='case'&&<ActionProposal r={r} mandates={d.mandates}/>}</details>):<p className="empty">Aucun dossier partagé dans votre périmètre.</p>}</section>)}
     {role==='association'&&<><h2>Mandats actifs</h2>{d.mandates.map((r:Row)=><p key={r.association_id+r.school_id}>{r.association} · {r.school}</p>)}<h2>Doléances publiques de vos établissements</h2>{d.public.map((r:Row)=><details className="record" key={r.id}><summary>{r.title} · {r.school}</summary><p><a href={'/doleances/'+r.id}>Lire la fiche publique</a> · {follow[r.followup]}</p>
     <form className="form" onSubmit={e=>void m.send('/workspace/position',{...formData(e),request:r.id})}><Field label="Association représentée"><Select name="association" options={Object.fromEntries(d.mandates.filter((x:Row)=>x.school_id===r.school_id).map((x:Row)=>[x.association_id,x.association]))}/></Field><Field label="Position"><Select name="stance" options={{supports:'Soutient',neutral:'Ne se prononce pas'}}/></Field><Field label="Commentaire public proposé"><textarea name="comment"/></Field><button className="secondary" disabled={m.busy}>Proposer la position</button></form>
@@ -50,6 +53,7 @@ const modes:Record<string,[string,FieldSpec[]]> = {
   association:['Association',[['id','Identifiant existant','text',true],['name','Nom'],['active','Active','check']]],
   'association-school':['Rattachement association – établissement',[['association','Identifiant association'],['school','Identifiant établissement'],['active','Actif','check']]],
   account:['Créer un compte individuel',[['username','Identifiant de connexion'],['role','Rôle',{association:'Représentant d’association',observer:'Observateur'}]]],
+  'account-whatsapp':['Autoriser ou retirer un numéro WhatsApp',[['id','Identifiant du compte professionnel'],['phone','Numéro WhatsApp vérifié (vide pour retirer)','tel',true]]],
   'account-access':['Compte, suspension et récupération',[['id','Identifiant du compte'],['active','Compte actif','check'],['reset','Générer un nouveau mot de passe temporaire','check']]],
   mandate:['Mandat d’association',[['account','Identifiant du compte'],['association','Identifiant association'],['school','Identifiant établissement'],['expires','Date d’expiration','date',true],['active','Actif','check']]],
   observer:['Habilitation observateur',[['account','Identifiant du compte'],['category','Catégorie',identityCategories],['identity','Identité vérifiée'],['organization','Organisme ou média'],['function','Fonction ou mandat'],['method','Méthode de vérification et pertinence'],['verified','Vérification concluante','check'],['active','Active','check'],['expires','Expiration','date',true],['scopes','Périmètres (une ligne pays, école ou dossier au format country:France, school:identifiant, case:identifiant, outreach:identifiant)','textarea',true]]],

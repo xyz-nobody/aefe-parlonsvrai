@@ -97,6 +97,23 @@ Cloudflare Workers Static Assets appelle le Worker en premier. Les routes `/api/
 - Pour changer les clés de chiffrement et HMAC, suspendez les écritures, sauvegardez la base, déchiffrez avec l’ancienne clé, rechiffrez avec la nouvelle et recalculez les index HMAC sur les numéros normalisés. Vérifiez sur une copie, basculez ensuite les deux secrets et révoquez sessions et liens. La rotation nécessite un outil de migration dédié. Les secrets Meta et Turnstile se changent indépendamment.
 - La tâche quotidienne nettoie jetons, sessions, limites et réservations anciennes, et efface les coordonnées de contacts non vérifiés arrivés à l’échéance de conservation. Une commande administrative avec confirmation explicite retire les publications et les consentements, révoque les accès et efface les coordonnées et les récits d’une fiche après validation de la demande. Des références administratives et données historiques minimisées restent en base. La purge des sauvegardes suit la politique de conservation de l’éditeur.
 
+## Connexion avec WhatsApp (AuthAction)
+
+Le mode production exige AuthAction pour déposer, soutenir et ouvrir le suivi personnel, ainsi que pour ouvrir l’espace des représentants d’associations et des observateurs. Le compte d’administration conserve son mot de passe et son TOTP. Configurez la connexion WhatsApp de l’application SPA dans AuthAction. Le Worker utilise les identifiants d’une application M2M autorisée pour la Management API.
+
+| Nom du paramètre Worker | Valeur |
+| --- | --- |
+| `AUTHACTION_DOMAIN` | Domaine de ton tenant, au format `mon-tenant.eu.authaction.com`, sans protocole ni barre oblique |
+| `AUTHACTION_APPLICATION_ID` | Identifiant de l’application SPA sur laquelle WhatsApp est activé |
+| `AUTHACTION_M2M_CLIENT_ID` | Client ID de l’application M2M |
+| `AUTHACTION_M2M_CLIENT_SECRET` | Client Secret M2M, stocké dans un secret Worker |
+
+Configurez les trois valeurs non sensibles dans `[vars]` dans `wrangler.toml`, ou ajoutez-les avec `npx wrangler secret put NOM` pour les conserver comme bindings de déploiement. Stockez la valeur sensible avec `npx wrangler secret put AUTHACTION_M2M_CLIENT_SECRET`. Pour les essais locaux, `.dev.vars` contient les quatre valeurs. Vérifiez aussi les clés Turnstile du Worker. Appliquez la migration D1 avant le déploiement du code.
+
+Pour un nouveau parent, WhatsApp suffit à ouvrir son espace personnel. Un soutien devient public après validation de son lien avec le réseau. Pour une fiche parent existante déjà vérifiée, ouvrez d’abord l’ancien lien personnel et terminez la connexion WhatsApp dans le même navigateur pour rattacher l’accès. Pour les représentants et les observateurs, l’équipe associe le numéro préalablement vérifié au compte depuis **Autoriser ou retirer un numéro WhatsApp** dans l’administration. Les mandats, périmètres et consentements restent gérés dans D1.
+
+[Guide AuthAction côté serveur](https://docs.authaction.com/whatsapp-login/02-backend/) · [Secrets du Worker](https://developers.cloudflare.com/workers/configuration/secrets/)
+
 ## Guides
 
 - [Administration, WhatsApp et permissions](docs/administration.md)
