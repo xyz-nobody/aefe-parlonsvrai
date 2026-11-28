@@ -6,7 +6,7 @@ import { Access,Deposit,Follow } from './parent';
 import { Administration,Professional,SignIn } from './professional';
 import './style.css';
 
-const nav=[['/doleances','Doléances'],['/demarches','Démarches & KPI'],['/annuaire','Annuaire mondial'],['/#finances','Financement']];
+const nav=[['/doleances','Doléances'],['/demarches','Démarches & KPI'],['/annuaire','Annuaire mondial'],['/ape','Associations de parents'],['/#finances','Financement']];
 function App(){
   const cfg=useData('/config');
   const path=location.pathname.replace(/\/$/,'')||'/';
