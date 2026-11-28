@@ -1,3 +1,4 @@
+import { verificationMethods } from '../relationships';
 import { useState } from 'react';
 import { Field,Load,Page,Select,WhatsApp,api,dateLabel,follow,formData,identityCategories,publication,stance,statuses,useData,useMutation,verification,type Row } from './common';
 import { DirectoryImport } from './directory-import';
@@ -54,12 +55,55 @@ export function Professional(){
   const session=useData('/session');
   return <Page title="Espace professionnel"><Load state={session}>{a=>!a||!['observer','association'].includes(a.role)||a.temporary||a.whatsapp?<a href="/connexion">Accéder à la connexion professionnelle</a>:<Workspace role={a.role}/>}</Load></Page>;
 }
+function ViewMenu({options,value,change}:{options:Record<string,string>;value:string;change:(view:string)=>void}) {
+  return <div className="buttons" role="group" aria-label="Rubriques de l’espace">
+    {Object.entries(options).map(([id,label])=><button key={id} type="button" className={value===id?'primary':'secondary'} aria-pressed={value===id} onClick={()=>change(id)}>{label}</button>)}
+  </div>;
+}
+const reviewOutcomes={confirmed:'Lien confirmé',incomplete:'À compléter',unconfirmed:'Lien non confirmé'};
+const methodOptions=Object.fromEntries(verificationMethods.map(method=>[method,method]));
+
+function AssociationReview({r,mandates,countryMandates,done}:{r:Row;mandates:Row[];countryMandates:Row[];done:()=>void}) {
+  const m=useMutation();
+  const eligible=[...mandates.filter(x=>x.school_id===r.school_id),...countryMandates.filter(x=>x.country===r.country)];
+  return <details className="record"><summary>{r.title} · {r.school}</summary>
+    <p className="preline">{r.body}</p>{r.details&&<p className="preline">{r.details}</p>}
+    {!!r.can_view_phone&&<ContactParent id={r.id}/>}
+    <form className="form" onSubmit={e=>void m.send('/workspace/review',{...formData(e),request:r.id},done)}>
+      <Field label="Association"><Select name="association" options={Object.fromEntries(eligible.map(a=>[a.association_id,a.association]))} placeholder="Choisir" required/></Field>
+      <Field label="Méthode de vérification"><Select name="method" options={methodOptions} placeholder="Choisir" required/></Field>
+      <Field label="Résultat"><Select name="result" options={reviewOutcomes} placeholder="Choisir" required/></Field>
+      <button className="primary" disabled={m.busy}>Transmettre le résultat à l’administration</button>{m.status}
+    </form>
+  </details>;
+}
+
+function CaseProgress({r}:{r:Row}) {
+  const [open,setOpen]=useState(false);
+  return <details className="record" onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary>{r.title} · {r.school}</summary>
+    {open&&<CaseProgressDetails id={r.id}/>}
+  </details>;
+}
+function CaseProgressDetails({id}:{id:string}) {
+  const data=useData('/workspace/case/'+id+'/progress');
+  return <Load state={data}>{d=><><p>Étape du suivi · {follow[d.followup]}</p>
+    {d.actions.length?d.actions.map((a:Row)=><div key={a.id} className="listline"><strong>{a.type} · {a.organization}</strong><span>{dateLabel(a.date)} · {a.state}</span><p className="preline">{a.body}</p>{a.source&&<a href={a.source}>Source</a>}</div>):<p>Aucune action validée.</p>}
+  </>}</Load>;
+}
 function Workspace({role}:{role:string}){
   const data=useData('/workspace'), metrics=useData('/workspace/kpis');
+  const [view,setView]=useState('cases');
   const m=useMutation();
-  return <><div className="buttons"><Logout/></div>{role==='observer'&&<p>Lecture seule. Toute mise en relation avec un parent passe par l’équipe.</p>}
-    <Load state={data}>{(d:Row)=><>{[['case','Doléances partagées'],['outreach','Démarches partagées']].map(([key,label])=><section key={key}><h2>{label}</h2>{d[key].length?d[key].map((r:Row)=><details className="record" key={r.id}><summary>{r.title} · {r.school}</summary><p>{r.country} · {r.city}</p><p className="preline">{r.body}</p><p className="preline">{r.details}</p><p>Version contrôlée le {dateLabel(r.validated_at)}</p>{key==='case'&&r.can_view_phone&&<ContactParent id={r.id}/>}{role==='association'&&key==='case'&&<ActionProposal r={r} mandates={d.mandates}/>}</details>):<p className="empty">Aucun dossier partagé dans votre périmètre.</p>}</section>)}
-    {role==='association'&&<><h2>Versions à relire et à publier</h2>
+  return <><div className="buttons"><Logout/></div>
+    <ViewMenu value={view} change={setView} options={{cases:'Doléances',progress:'Suivi interne',outreach:'Démarches et indicateurs'}}/>
+    {role==='observer'&&<p>Espace en lecture seule.</p>}
+    <Load state={data}>{(d:Row)=><>{[['case','Doléances partagées'],['outreach','Démarches partagées']].filter(([key])=>view===(key==='case'?'cases':'outreach')).map(([key,label])=><section key={key}><h2>{label}</h2>{d[key].length?d[key].map((r:Row)=><details className="record" key={r.id}><summary>{r.title} · {r.school}</summary><p>{r.country} · {r.city}</p><p className="preline">{r.body}</p><p className="preline">{r.details}</p><p>Version contrôlée le {dateLabel(r.validated_at)}</p>{key==='case'&&r.can_view_phone&&<ContactParent id={r.id}/>}{role==='association'&&key==='case'&&<ActionProposal r={r} mandates={d.mandates}/>}</details>):<p className="empty">Aucun dossier partagé dans votre périmètre.</p>}</section>)}
+    {view==='progress'&&<section><h2>Suivi interne des doléances</h2>{d.case.length?d.case.map((r:Row)=><CaseProgress key={r.id} r={r}/>):<p>Aucun dossier partagé dans votre périmètre.</p>}</section>}
+    {role==='association'&&view==='cases'&&<>
+    <h2>Doléances à vérifier</h2>
+    {d.reviewCases.length?d.reviewCases.map((r:Row)=><AssociationReview key={r.id} r={r} mandates={d.mandates} countryMandates={d.countryMandates} done={data.refresh}/>):<p>Aucune vérification à effectuer dans votre périmètre.</p>}
+    <h2>Versions à relire et à publier</h2>
     {d.publicationCandidates.length?d.publicationCandidates.map((v:Row)=><details className="record" key={v.id+v.association_id}>
       <summary>{v.title} · {v.school} · {v.association}</summary>
       <p>Version approuvée par le parent. Vérifiez que le texte ne révèle aucune donnée privée avant de le publier au nom de {v.association}.</p>
@@ -76,27 +120,28 @@ function Workspace({role}:{role:string}){
     {m.status}</details>)}
     <h2>Positions enregistrées</h2>{d.positions.length?d.positions.map((p:Row)=><div className="listline" key={p.request_id+p.association_id}><a href={'/doleances/'+p.request_id}>{d.public.find((c:Row)=>c.id===p.request_id)?.title??'Voir la doléance'}</a><span>{stance[p.stance]} · {dateLabel(p.changed_at)}</span></div>):<p>Aucune position enregistrée.</p>}
     <h2>Actions proposées</h2>{d.actions.length?d.actions.map((a:Row)=><div className="listline" key={a.id}><strong>{a.type} · {a.organization}</strong><span>{dateLabel(a.date)} · {a.validated_at?'Validée':'À modérer'}</span></div>):<p>Aucune action proposée.</p>}</>}</>}</Load>
-    <h2>Indicateurs dans votre périmètre</h2><Load state={metrics}>{d=><KpiCards d={d}/>}</Load><WhatsApp/>
+    {view==='outreach'&&<><h2>Indicateurs dans votre périmètre</h2><Load state={metrics}>{d=><KpiCards d={d}/>}</Load></>}<WhatsApp/>
   </>;
 }
 function ContactParent({id}:{id:string}) {
-  const [phone,setPhone]=useState('');
+  const [contact,setContact]=useState<{phone?:string;first?:string;last?:string}|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   async function reveal() {
     setBusy(true);setError('');
     try {
-      const contact=await api<{phone:string}>('/workspace/case/'+id+'/contact');
-      setPhone(contact.phone);
+      setContact(await api('/workspace/case/'+id+'/contact'));
     } catch {
       setError('Le numéro n’est plus accessible ou est indisponible.');
     } finally {
       setBusy(false);
     }
   }
-  return <div className="buttons">{phone?
-    <><a className="button secondary" href={'https://wa.me/'+phone.slice(1)} target="_blank" rel="noreferrer">Ouvrir WhatsApp · {phone}</a><button type="button" className="secondary" onClick={()=>setPhone('')}>Masquer</button></>:
-    <button type="button" className="secondary" disabled={busy} onClick={()=>void reveal()}>{busy?'Vérification de l’accès…':'Afficher le numéro WhatsApp autorisé'}</button>}
+  return <div className="buttons">{contact?
+    <>{(contact.first||contact.last)&&<span>{[contact.first,contact.last].filter(Boolean).join(' ')}</span>}
+      {contact.phone&&<a className="button secondary" href={'https://wa.me/'+contact.phone.slice(1)} target="_blank" rel="noreferrer">Ouvrir WhatsApp · {contact.phone}</a>}
+      <button type="button" className="secondary" onClick={()=>setContact(null)}>Masquer les coordonnées</button></>:
+    <button type="button" className="secondary" disabled={busy} onClick={()=>void reveal()}>{busy?'Vérification de l’accès…':'Afficher les coordonnées autorisées'}</button>}
     {error&&<p role="alert" className="error">{error}</p>}
   </div>;
 }
@@ -116,8 +161,9 @@ const modes:Record<string,[string,FieldSpec[]]> = {
   account:['Créer un compte individuel',[['username','Identifiant de connexion'],['role','Rôle',{association:'Représentant d’association',observer:'Observateur'}]]],
   'account-access':['Compte, suspension et récupération',[['id','Identifiant du compte'],['active','Compte actif','check'],['reset','Générer un nouveau mot de passe temporaire','check']]],
   mandate:['Mandat d’association',[['account','Identifiant du compte'],['association','Identifiant association'],['school','Identifiant établissement'],['expires','Date d’expiration','date',true],['active','Actif','check']]],
+  'country-mandate':['Mandat d’association par pays',[['account','Identifiant du compte'],['association','Identifiant association'],['country','Pays (libellé de l’annuaire)'],['expires','Date d’expiration','date',true],['active','Actif','check']]],
   observer:['Habilitation observateur',[['account','Identifiant du compte'],['category','Catégorie',identityCategories],['identity','Identité vérifiée'],['organization','Organisme ou média'],['function','Fonction ou mandat'],['method','Méthode de vérification et pertinence'],['verified','Vérification concluante','check'],['active','Active','check'],['expires','Expiration','date',true],['scopes','Périmètres (une ligne pays, école ou dossier au format country:France, school:identifiant, case:identifiant, outreach:identifiant)','textarea',true]]],
-  verify:['Vérifier un dossier ou un soutien',[['kind','Type',types],['id','Identifiant'],['state','Résultat',verification],['contact','Contact confirmé','check'],['parent','Qualité de parent vérifiée','check'],['admissible','Dossier recevable','check'],['method','Méthode de vérification'],['notes','Notes internes','textarea',true],['confirmedExisting','Identifiant de la fiche parent déjà vérifiée, après rapprochement confirmé','text',true]]],
+  verify:['Vérifier un dossier ou un soutien',[['kind','Type',types],['id','Identifiant'],['state','Résultat',verification],['contact','Contact confirmé','check'],['parent','Qualité de parent vérifiée','check'],['admissible','Dossier recevable','check'],['method','Méthode de vérification',methodOptions],['notes','Notes internes','textarea',true],['confirmedExisting','Identifiant de la fiche parent déjà vérifiée, après rapprochement confirmé','text',true]]],
   'parent-access':['Lien personnel ou révocation',[['id','Identifiant du parent vérifié'],['action','Action',{issue:'Créer un lien personnel d’accès',revoke:'Révoquer liens et sessions',suspend:'Suspendre le parent'}]]],
   'erase-parent':['Effacement d’une fiche parent',[['id','Identifiant du parent'],['confirmation','Saisir EFFACER après validation de la demande']]],
   version:['Préparer une version expurgée',[['kind','Type',{case:'Doléance',outreach:'Démarche'}],['id','Identifiant du dossier'],['audience','Version',{shared:'Partage habilité',public:'Publication soumise au parent'}],['title','Titre diffusable'],['body','Texte expurgé','textarea'],['details','Détails diffusables','textarea',true],['recipient','Destinataire institutionnel pour une démarche','text',true]]],
@@ -170,49 +216,63 @@ function AssociationSchoolCommand({associations,schools,done}:{associations:Row[
   ];
   return <Command command="/admin/association-school" title="Rattachement association – établissement" fields={options} defaults={{active:true}} done={done}/>;
 }
-const labels:Record<string,string>={deliveries:'Envois WhatsApp automatisés',cases:'File des doléances',outreach:'Journal des démarches',parents:'Fiches parent privées',support_queue:'Soutiens à vérifier',accounts:'Comptes professionnels',associations:'Associations',mandates:'Mandats',observers:'Vérifications des observateurs',scopes:'Périmètres',links:'Rattachements',versions:'Versions préparées',actions:'Chronologie et propositions',positions:'Propositions de positions',corrections:'Corrections et retraits',history:'Historique des consentements',verification:'Historique des vérifications',audit:'Journal d’audit',finance:'Indicateurs financiers',stats_history:'Historique de validation des KPI',imports:'Imports',settings:'Paramètres'};
+function CreateAccountCommand({associations,schools,done}:{associations:Row[];schools:Row[];done:()=>void}) {
+  const fields:FieldSpec[]=[
+    ...modes.account[1],
+    ['association','Association représentée (facultatif)',{'':'Choisir ultérieurement',...Object.fromEntries(associations.filter(row=>row.active).map(row=>[row.id,row.name]))}],
+    ['school','Établissement avec rattachement actif (facultatif)',{'':'Aucun établissement',...Object.fromEntries(schools.map(row=>[row.id,[row.name,row.campus,row.city].filter(Boolean).join(' · ')]))}],
+    ['country','Pays autorisé (facultatif)',{'':'Aucun pays',...Object.fromEntries([...new Set(schools.map(row=>row.country))].map(country=>[country,country]))}]
+  ];
+  return <Command command="/admin/account" title="Créer un compte individuel" fields={fields} done={done}/>;
+}
+const labels:Record<string,string>={deliveries:'Envois WhatsApp automatisés',cases:'File des doléances',outreach:'Journal des démarches',parents:'Fiches parent privées',support_queue:'Soutiens à vérifier',accounts:'Comptes professionnels',associations:'Associations',mandates:'Mandats par établissement',country_mandates:'Mandats par pays',observers:'Vérifications des observateurs',scopes:'Périmètres',links:'Rattachements',versions:'Versions préparées',actions:'Chronologie et propositions',positions:'Propositions de positions',corrections:'Corrections et retraits',history:'Historique des consentements',verification:'Historique des vérifications',audit:'Journal d’audit',finance:'Indicateurs financiers',stats_history:'Historique de validation des KPI',imports:'Imports',settings:'Paramètres'};
 export function Administration(){
   const session=useData('/session');
   return <Page title="Administration" intro="Vérification privée, publication, habilitations et suivi du dialogue."><Load state={session}>{a=>a?.role==='admin'&&!a.temporary?<AdminDashboard/>:<a href="/connexion#administrateur">Connexion administrative</a>}</Load></Page>;
 }
-function ComplaintAdmin({r,refresh}:{r:Row;refresh:()=>void}) {
+function ComplaintAdmin({r,refresh,progress=false}:{r:Row;refresh:()=>void;progress?:boolean}) {
   const [expanded,setExpanded]=useState(false);
   return <details className="record" onToggle={event=>setExpanded(event.currentTarget.open)}>
     <summary>{r.title} · {r.school}</summary>
     <p>{verification[r.verification]} · {publication[r.publication]} · {follow[r.followup]}</p>
-    {expanded&&<ComplaintOperations r={r} refresh={refresh}/>}
+    {expanded&&<ComplaintOperations r={r} refresh={refresh} progress={progress}/>}
   </details>;
 }
-function ComplaintOperations({r,refresh}:{r:Row;refresh:()=>void}) {
+function ComplaintOperations({r,refresh,progress}:{r:Row;refresh:()=>void;progress:boolean}) {
   const data=useData('/admin/case/'+r.id);
   const mutation=useMutation();
   const done=()=>{data.refresh();refresh();};
   const operation=(command:string,title:string,fixed:Row,defaults:Row={})=>
     <Command command={'/admin/'+command} title={title} fields={modes[command][1].filter(([field])=>!Object.hasOwn(fixed,field))} fixed={fixed} defaults={defaults} done={done}/>;
   return <>
-    <details><summary>Dossier privé · {r.id}</summary><p className="preline">{r.original}</p><p className="preline">{r.desired}</p>
+    {!progress&&<><details><summary>Dossier privé · {r.id}</summary><p className="preline">{r.original}</p><p className="preline">{r.desired}</p>
       {r.student&&<p>Enfant · {[r.student.first,r.student.last,r.student.className].filter(Boolean).join(' · ')}</p>}
       {r.complements?.map((entry:Row,index:number)=><p key={index} className="preline">{dateLabel(entry.created_at)} · {entry.body}</p>)}
     </details>
-    {operation('verify','Vérifier la doléance',{kind:'case',id:r.id},{state:r.verification,contact:r.contact_confirmed,parent:r.parent_verified,admissible:r.admissible})}
+    {operation('verify','Vérifier la doléance',{kind:'case',id:r.id},{state:r.verification,contact:r.contact_confirmed,parent:r.parent_verified,admissible:r.admissible})}</>}
     <Load state={data}>{(d:Row)=>{
       const audiences=new Set(d.consents.map((item:Row)=>item.audience));
       const shared=[...audiences].some(a=>typeof a==='string'&&(a.startsWith('association:')||['associations_all','press','elected','official'].includes(a)));
       return <>
+        {!progress&&<>
+        {d.contact&&<div className="listline"><strong>Coordonnées privées du déposant</strong><span>{[d.contact.first,d.contact.last].filter(Boolean).join(' ')}</span>
+          {d.contact.phone&&<a href={'https://wa.me/'+d.contact.phone.replace(/^\+/,'')} target="_blank" rel="noreferrer">WhatsApp · {d.contact.phone}</a>}
+        </div>}
+        {d.reviews.length>0&&<><h3>Vérifications communiquées par les APE</h3>{d.reviews.map((v:Row)=><p key={v.id}>{v.association} · {v.method} · {reviewOutcomes[v.result as keyof typeof reviewOutcomes]} · {dateLabel(v.created_at)}</p>)}</>}
         <h3>Diffusion</h3>
         {shared&&operation('version','Préparer une version pour les destinataires habilités',{kind:'case',id:r.id,audience:'shared',recipient:''})}
         {audiences.has('public')?operation('version','Préparer une version publique à faire approuver',{kind:'case',id:r.id,audience:'public',recipient:''}):<p>Le parent n’a pas autorisé la publication.</p>}
         {d.versions.map((v:Row)=><details className="record" key={v.id}><summary>{v.title} · {v.audience==='public'?'Public':'Partage habilité'} · {v.validated_at?'Validée':v.audience==='public'&&!v.approved_at?'En attente de l’accord du parent':'À valider'}</summary>
           <p className="preline">{v.body}</p>{v.details&&<p className="preline">{v.details}</p>}
-          {!v.validated_at&&r.verification==='verified'&&(v.audience==='shared'?shared:audiences.has('public')&&v.approved_at)&&
+          {!v.validated_at&&(v.audience==='shared'?shared&&(r.verification==='verified'||(['pending','incomplete'].includes(r.verification)&&audiences.has('ape_review'))):r.verification==='verified'&&audiences.has('public')&&v.approved_at)&&
             <button type="button" className="primary" disabled={mutation.busy} onClick={()=>void mutation.send('/admin/publish',{id:v.id},done)}>{v.audience==='public'?'Valider et publier cette version':'Valider la version partagée'}</button>}
         </details>)}
         {r.publication==='published'&&<p><a href={'/doleances/'+r.id}>Voir la fiche publique</a></p>}
-        {mutation.status}
-        <h3>Avancement</h3>
+        </>}{mutation.status}
+        {progress&&<><h3>Avancement</h3>
         {operation('followup','Changer l’étape du suivi',{id:r.id},{state:r.followup})}
         {operation('action','Ajouter une réponse ou une action',{request:r.id},{date:new Date().toISOString().slice(0,10)})}
-        {d.actions.map((a:Row)=><div className="listline" key={a.id}><strong>{a.type} · {a.organization}</strong><span>{dateLabel(a.date)} · {a.state}{a.validated_at?'':' · À modérer'}</span><p className="preline">{a.body}</p>{!a.validated_at&&<button type="button" className="secondary" disabled={mutation.busy} onClick={()=>void mutation.send('/admin/approve-action',{id:a.id},done)}>Valider cette action</button>}</div>)}
+        {d.actions.map((a:Row)=><div className="listline" key={a.id}><strong>{a.type} · {a.organization}</strong><span>{dateLabel(a.date)} · {a.state}{a.validated_at?'':' · À modérer'}</span><p className="preline">{a.body}</p>{!a.validated_at&&<button type="button" className="secondary" disabled={mutation.busy} onClick={()=>void mutation.send('/admin/approve-action',{id:a.id},done)}>Valider cette action</button>}</div>)}</>}
       </>;
     }}</Load>
   </>;
@@ -220,9 +280,12 @@ function ComplaintOperations({r,refresh}:{r:Row;refresh:()=>void}) {
 function AdminDashboard(){
   const data=useData('/admin/dashboard');
   const schools=useData('/schools');
+  const [view,setView]=useState('cases');
   return <><div className="buttons"><a href="/connexion#mot-de-passe">Gérer mon compte</a><Logout/><button className="secondary" onClick={data.refresh}>Actualiser les files</button></div>
-    <div className="grid two"><section><h2>Dossiers et files</h2><Load state={data}>{(d:Row)=>Object.entries(labels).map(([key,label])=><details className="record" key={key}><summary>{label}{Array.isArray(d[key])?' · '+d[key].length:''}</summary>{Array.isArray(d[key])?d[key].map((r:Row,i:number)=>key==='cases'?<ComplaintAdmin key={r.id} r={r} refresh={data.refresh}/>:<details key={r.id??i}><summary>{(key==='links'?`${r.association} · ${r.school} · ${r.active?'Actif':'À confirmer ou désactivé'}`:null)??r.title??r.name??r.subject??r.username??r.label??r.id??r.account_id??r.record_id}</summary>{key==='parents'&&r.contact?.phone&&<a href={'https://wa.me/'+r.contact.phone.replace(/^\+/,'')} target="_blank" rel="noreferrer">Ouvrir la conversation privée</a>}<pre>{JSON.stringify(r,null,2)}</pre></details>):<pre>{JSON.stringify(d[key],null,2)}</pre>}</details>)}</Load>
+    <ViewMenu value={view} change={setView} options={{cases:'Doléances',progress:'Suivi interne',operations:'Autres opérations'}}/>
+    {view!=='operations'&&<section><h2>{view==='progress'?'Suivi interne':'Doléances'}</h2><Load state={data}>{d=>d.cases.length?d.cases.map((r:Row)=><ComplaintAdmin key={view+r.id} r={r} refresh={data.refresh} progress={view==='progress'}/>):<p>Aucune doléance enregistrée.</p>}</Load></section>}
+    {view==='operations'&&    <div className="grid two"><section><h2>Dossiers et files</h2><Load state={data}>{(d:Row)=>Object.entries(labels).filter(([key])=>key!=='cases').map(([key,label])=><details className="record" key={key}><summary>{label}{Array.isArray(d[key])?' · '+d[key].length:''}</summary>{Array.isArray(d[key])?d[key].map((r:Row,i:number)=><details key={r.id??i}><summary>{(key==='links'?`${r.association} · ${r.school} · ${r.active?'Actif':'À confirmer ou désactivé'}`:null)??r.title??r.name??r.subject??r.username??r.label??r.id??r.account_id??r.record_id}</summary>{key==='parents'&&r.contact?.phone&&<a href={'https://wa.me/'+r.contact.phone.replace(/^\+/,'')} target="_blank" rel="noreferrer">Ouvrir la conversation privée</a>}<pre>{JSON.stringify(r,null,2)}</pre></details>):<pre>{JSON.stringify(d[key],null,2)}</pre>}</details>)}</Load>
     <details className="record"><summary>Identifiants de l’annuaire</summary><Load state={schools}>{(rows:Row[])=><div>{rows.map(r=><div className="listline" key={r.id}>{r.name} · {r.city} · {r.country}<code>{r.id}</code></div>)}</div>}</Load></details></section>
-    <section><h2>Opérations</h2><Load state={data}>{d=><Load state={schools}>{rows=><AssociationSchoolCommand associations={d.associations} schools={rows} done={data.refresh}/>}</Load>}</Load><DirectoryImport done={()=>{data.refresh();schools.refresh();}}/>{Object.entries(modes).map(([key,[title,fields]])=><Command key={key} command={'/admin/'+key} title={title} fields={fields} defaults={{active:['school','association','mandate'].includes(key)}} done={key==='association'?data.refresh:undefined}/>)}</section></div>
+    <section><h2>Opérations</h2><Load state={data}>{d=><Load state={schools}>{rows=><><CreateAccountCommand associations={d.associations} schools={rows} done={data.refresh}/><AssociationSchoolCommand associations={d.associations} schools={rows} done={data.refresh}/></>}</Load>}</Load><DirectoryImport done={()=>{data.refresh();schools.refresh();}}/>{Object.entries(modes).filter(([key])=>key!=='account').map(([key,[title,fields]])=><Command key={key} command={'/admin/'+key} title={title} fields={fields} defaults={{active:['school','association','mandate','country-mandate'].includes(key)}} done={key==='association'?data.refresh:undefined}/>)}</section></div>}
   </>;
 }

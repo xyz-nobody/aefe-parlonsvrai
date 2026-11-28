@@ -1,8 +1,8 @@
-import { parentRelationship,schoolRelationships,studentClasses } from '../relationships';
+import { parentRelationship,schoolRelationships,studentClasses,verificationMethods } from '../relationships';
 import { z } from 'zod';
 import { authAction,AuthActionError,hostedCallback,type AuthActionConfig } from './authaction';
 import { bytes,digest,equal,mac,normalizeContactKey,now,password,phone,seal,token,totp,unseal } from './security';
-import { granted,publicVersion,publicWhere,sharedWhere,tableFor } from './policy';
+import { caseAssociationWhere,granted,publicVersion,publicWhere,sharedWhere,tableFor } from './policy';
 import { calculate,type CohortRow } from './kpi';
 
 interface Env extends AuthActionConfig {
@@ -57,7 +57,7 @@ function today() { return new Date().toISOString().slice(0,10); }
 function validDates(sent:string,...dates:(string|null|undefined)[]) {
   must(dates.every(d=>!d || (d>=sent && d<=today())),'Vérifiez les dates des événements.',422);
 }
-const selection = z.object({associations:z.array(uuid).max(20).default([]),allAssociations:z.boolean().default(false),sharePhone:z.boolean().default(false),press:z.boolean().default(false),elected:z.boolean().default(false),official:z.boolean().default(false),public:z.boolean().default(false),stats:z.boolean().default(false)});
+const selection = z.object({associations:z.array(uuid).max(20).default([]),allAssociations:z.boolean().default(false),sharePhone:z.boolean().default(false),shareIdentity:z.boolean().default(false),associationReview:z.boolean().default(false),press:z.boolean().default(false),elected:z.boolean().default(false),official:z.boolean().default(false),public:z.boolean().default(false),stats:z.boolean().default(false)});
 async function verifySchool(db:D1Database,school:string) {
   lookup(await one(db,'SELECT id FROM schools WHERE id=? AND active=1',school));
 }
@@ -66,9 +66,9 @@ async function consentWrites(db:D1Database,kind:string,record:string,parent:stri
   const previous = await all(db,'SELECT audience FROM consents WHERE kind=? AND record_id=? AND granted=1',kind,record);
   const active = new Set(linked.map(x=>x.id));
   must(s.associations.every(x=>active.has(x)||previous.some(p=>p.audience==='association:'+x)),'Association indisponible dans cet établissement.',422);
-  const selected = new Set([...s.associations.filter(x=>active.has(x)).map(x=>'association:'+x),...(kind==='case'&&s.allAssociations?['associations_all']:[]),...(kind==='case'&&s.sharePhone?['contact_phone']:[]),...categories.filter(c=>s[c]),...(s.public?['public']:[]),...(kind==='outreach'&&s.stats?['stats']:[])]);
+  const selected = new Set([...s.associations.filter(x=>active.has(x)).map(x=>'association:'+x),...(kind==='case'&&s.allAssociations?['associations_all']:[]),...(kind==='case'&&s.sharePhone?['contact_phone']:[]),...(kind==='case'&&s.shareIdentity?['contact_identity']:[]),...(kind==='case'&&s.associationReview?['ape_review']:[]),...categories.filter(c=>s[c]),...(s.public?['public']:[]),...(kind==='outreach'&&s.stats?['stats']:[])]);
   const keys = new Set([...selected].filter(x=>x.startsWith('association:')));
-  for(const key of [...categories,'public',...(kind==='case'?['associations_all','contact_phone']:[]),...(kind==='outreach'?['stats']:[]),...previous.map(x=>x.audience)]) keys.add(key);
+  for(const key of [...categories,'public',...(kind==='case'?['associations_all','contact_phone','contact_identity','ape_review']:[]),...(kind==='outreach'?['stats']:[]),...previous.map(x=>x.audience)]) keys.add(key);
   return [...keys].flatMap(key=>{
     const allowed=+selected.has(key);
     return [
@@ -682,23 +682,52 @@ async function workspace(env:Env,req:Request,path:string,q:URLSearchParams,input
     if(path==='/api/workspace/kpis') return json(await kpis(env,q,actor));
     const contactPath=path.match(/^\/api\/workspace\/case\/([a-f0-9-]{36})\/contact$/);
     if(contactPath) {
-      const record=lookup(await one(db,`SELECT p.contact FROM requests r JOIN schools e ON e.id=r.school_id
-        JOIN parents p ON p.id=r.parent_id AND p.active=1
-        WHERE r.id=? AND ${sharedWhere('case',actor.role)} AND ${granted('case','r.id',"'contact_phone'")}
+      const access=actor.role==='association'
+        ? `(${sharedWhere('case',actor.role)} OR (${caseAssociationWhere(true)}))`
+        : sharedWhere('case',actor.role);
+      const record=lookup(await one(db,`SELECT p.contact,
+        ${granted('case','r.id',"'contact_phone'")} share_phone,
+        ${granted('case','r.id',"'contact_identity'")} share_identity
+        FROM requests r JOIN schools e ON e.id=r.school_id JOIN parents p ON p.id=r.parent_id AND p.active=1
+        WHERE r.id=? AND ${access}
+          AND (${granted('case','r.id',"'contact_phone'")} OR ${granted('case','r.id',"'contact_identity'")})
           AND EXISTS(SELECT 1 FROM versions v WHERE v.record_id=r.id AND v.kind='case' AND v.audience='shared'
-            AND v.validated_at IS NOT NULL AND v.withdrawn_at IS NULL)`,contactPath[1],account,now()));
+            AND v.validated_at IS NOT NULL AND v.withdrawn_at IS NULL)`,
+        contactPath[1],account,now(),...(actor.role==='association'?[account,now()]:[])));
       const contact=record.contact?await unseal(env.CONTACT_KEY,record.contact):null;
-      must(typeof contact?.phone==='string'&&/^\+[1-9]\d{6,14}$/.test(contact.phone),'Numéro indisponible.',404);
-      return json({phone:contact.phone});
+      must(contact,'Coordonnées indisponibles.',404);
+      return json({
+        ...(record.share_phone&&typeof contact.phone==='string'&&/^\+[1-9]\d{6,14}$/.test(contact.phone)?{phone:contact.phone}:{}),
+        ...(record.share_identity?{first:contact.first??'',last:contact.last??''}:{})
+      });
+    }
+    const internalPath=path.match(/^\/api\/workspace\/case\/([a-f0-9-]{36})\/progress$/);
+    if(internalPath) {
+      const record=lookup(await one(db,`SELECT r.id,r.followup FROM requests r JOIN schools e ON e.id=r.school_id
+        WHERE r.id=? AND ${sharedWhere('case',actor.role)}
+          AND EXISTS(SELECT 1 FROM versions v WHERE v.record_id=r.id AND v.kind='case' AND v.audience='shared'
+            AND v.validated_at IS NOT NULL AND v.withdrawn_at IS NULL)`,internalPath[1],account,now()));
+      const actions=await all(db,`SELECT id,type,organization,date,state,deadline,source,body
+        FROM actions WHERE request_id=? AND validated_at IS NOT NULL ORDER BY date DESC,rowid DESC`,record.id);
+      return json({followup:record.followup,actions});
     }
     if(path==='/api/workspace') {
       const results:Record<string,Row[]>={};
       for(const kind of kinds) results[kind]=await all(db,`SELECT r.id,r.school_id,v.title,v.body,v.details,e.name school,e.country,e.city,v.validated_at
-          ${kind==='case'?`,${granted('case','r.id',"'contact_phone'")} can_view_phone`:''}
+          ${kind==='case'?`,(${granted('case','r.id',"'contact_phone'")} OR ${granted('case','r.id',"'contact_identity'")}) can_view_phone`:''}
         FROM ${tableFor(kind)} r JOIN schools e ON e.id=r.school_id JOIN versions v ON v.id=(
           SELECT x.id FROM versions x WHERE x.kind='${kind}' AND x.record_id=r.id AND x.audience='shared' AND x.validated_at IS NOT NULL AND x.withdrawn_at IS NULL ORDER BY x.rowid DESC LIMIT 1
         ) WHERE ${sharedWhere(kind,actor.role)} ${kind==='outreach'?' AND v.revision=r.revision':''} ORDER BY v.validated_at DESC LIMIT 150`,account,now());
       if(actor.role==='association') {
+        results.reviewCases=await all(db,`SELECT r.id,r.school_id,v.title,v.body,v.details,e.name school,e.country,
+          (${granted('case','r.id',"'contact_phone'")} OR ${granted('case','r.id',"'contact_identity'")}) can_view_phone
+          FROM requests r JOIN schools e ON e.id=r.school_id JOIN versions v ON v.id=(
+            SELECT x.id FROM versions x WHERE x.kind='case' AND x.record_id=r.id AND x.audience='shared'
+            AND x.validated_at IS NOT NULL AND x.withdrawn_at IS NULL ORDER BY x.rowid DESC LIMIT 1
+          ) WHERE ${caseAssociationWhere(true)} ORDER BY r.created_at DESC LIMIT 100`,account,now());
+        results.countryMandates=await all(db,`SELECT m.association_id,m.country,p.name association FROM association_country_mandates m
+          JOIN parent_associations p ON p.id=m.association_id AND p.active=1
+          WHERE m.account_id=? AND m.active=1 AND (m.expires IS NULL OR m.expires>?)`,account,now());
         results.publicationCandidates=await all(db,associationPublicationCandidates()+' ORDER BY v.rowid DESC LIMIT 100',account,now());
         results.mandates=await all(db,`SELECT m.association_id,m.school_id,p.name association,e.name school FROM mandates m JOIN association_schools a ON a.association_id=m.association_id AND a.school_id=m.school_id JOIN parent_associations p ON p.id=m.association_id JOIN schools e ON e.id=m.school_id WHERE m.account_id=? AND m.active=1 AND a.active=1 AND p.active=1 AND (m.expires IS NULL OR m.expires>?)`,account,now());
         results.public=[];
@@ -718,6 +747,17 @@ async function workspace(env:Env,req:Request,path:string,q:URLSearchParams,input
   }
   if(req.method==='POST') {
     must(actor.role==='association');
+    if(path==='/api/workspace/review') {
+      const b=await input(z.object({request:uuid,association:uuid,method:z.enum(verificationMethods),result:z.enum(['confirmed','incomplete','unconfirmed'])}));
+      const reference=id();
+      const saved=await run(db,`INSERT INTO association_case_reviews(id,request_id,account_id,association_id,method,result)
+        SELECT ?,r.id,?,?,?,? FROM requests r JOIN schools e ON e.id=r.school_id
+        WHERE r.id=? AND ${caseAssociationWhere(true,true)}
+          AND EXISTS(SELECT 1 FROM versions v WHERE v.record_id=r.id AND v.kind='case' AND v.audience='shared'
+            AND v.validated_at IS NOT NULL AND v.withdrawn_at IS NULL)`,reference,account,b.association,b.method,b.result,b.request,account,now(),b.association);
+      must(saved.meta.changes===1,'Vérification inaccessible dans votre périmètre.',404);
+      return json({ok:true,reference});
+    }
     if(path==='/api/workspace/publish') return publishAsAssociation(db,input,account);
     if(path==='/api/workspace/support') return supportAsAssociation(db,input,account);
     if(path==='/api/workspace/position'||path==='/api/workspace/action') {
@@ -764,7 +804,7 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
       deliveries:"SELECT o.id,o.state,o.created_at,(SELECT e.state FROM whatsapp_events e WHERE e.provider_hash=o.provider_hash ORDER BY CASE e.state WHEN 'read' THEN 5 WHEN 'delivered' THEN 4 WHEN 'failed' THEN 3 WHEN 'sent' THEN 2 ELSE 1 END DESC LIMIT 1) delivery FROM whatsapp_outbound o ORDER BY o.created_at DESC LIMIT 100",
       accounts:'SELECT id,username,role,active,temporary FROM accounts ORDER BY username LIMIT 200',
       associations:'SELECT * FROM parent_associations ORDER BY name LIMIT 200',
-      mandates:'SELECT * FROM mandates LIMIT 200', observers:'SELECT * FROM observers LIMIT 200',
+      mandates:'SELECT * FROM mandates LIMIT 200', country_mandates:'SELECT * FROM association_country_mandates LIMIT 200', observers:'SELECT * FROM observers LIMIT 200',
       scopes:'SELECT * FROM observer_scopes LIMIT 200', links:'SELECT l.*,a.name association,e.name school,e.city,e.country,e.campus FROM association_schools l JOIN parent_associations a ON a.id=l.association_id JOIN schools e ON e.id=l.school_id ORDER BY e.country,e.city,e.name,a.name LIMIT 200',
       versions:'SELECT * FROM versions ORDER BY rowid DESC LIMIT 100',
       actions:'SELECT * FROM actions ORDER BY date DESC LIMIT 100',
@@ -799,12 +839,16 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
   if(req.method==='GET'&&casePath) {
     const id=casePath[1];
     lookup(await one(db,'SELECT id FROM requests WHERE id=?',id));
-    const [versions,actions,consents]=await Promise.all([
+    const [versions,actions,consents,profile,reviews]=await Promise.all([
       all(db,"SELECT id,title,body,details,audience,approved_at,validated_at FROM versions WHERE kind='case' AND record_id=? AND withdrawn_at IS NULL ORDER BY rowid DESC",id),
       all(db,'SELECT id,type,organization,date,deadline,state,source,body,validated_at FROM actions WHERE request_id=? ORDER BY date DESC,rowid DESC',id),
-      all(db,"SELECT audience FROM consents WHERE kind='case' AND record_id=? AND granted=1",id)
+      all(db,"SELECT audience FROM consents WHERE kind='case' AND record_id=? AND granted=1",id),
+      one(db,'SELECT p.contact FROM requests r JOIN parents p ON p.id=r.parent_id WHERE r.id=?',id),
+      all(db,`SELECT v.id,v.method,v.result,v.created_at,p.name association FROM association_case_reviews v
+        JOIN parent_associations p ON p.id=v.association_id WHERE v.request_id=? ORDER BY v.created_at DESC`,id)
     ]);
-    return json({versions,actions,consents});
+    const contact=profile?.contact?await unseal(env.CONTACT_KEY,profile.contact):null;
+    return json({versions,actions,consents,contact,reviews});
   }
   if(req.method!=='POST') throw new Failure(404,'Route administrative inconnue.');
   const command=path.slice('/api/admin/'.length);
@@ -862,9 +906,21 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
     const b=await input(z.object({association:uuid,school:uuid,active:z.boolean()}));
     await commit(b.association,put(db,'INSERT INTO association_schools(association_id,school_id,active) VALUES(?,?,?) ON CONFLICT(association_id,school_id) DO UPDATE SET active=excluded.active',b.association,b.school,+b.active));
   } else if(command==='account') {
-    const b=await input(z.object({username:clean(80),role:z.enum(['observer','association'])}));
+    const scopeId=z.union([uuid,z.literal('')]).optional();
+    const b=await input(z.object({username:clean(80),role:z.enum(['observer','association']),association:scopeId,school:scopeId,country:optional(100)}));
+    must((!!b.association===!!(b.school||b.country))&&(!b.association||b.role==='association'),
+      'Pour attribuer un mandat, choisissez un compte APE, une association et un périmètre.',422);
+    if(b.association) {
+      lookup(await one(db,'SELECT id FROM parent_associations WHERE id=? AND active=1',b.association));
+      if(b.school) lookup(await one(db,`SELECT a.school_id FROM association_schools a JOIN schools e ON e.id=a.school_id
+        WHERE a.association_id=? AND a.school_id=? AND a.active=1 AND e.active=1`,b.association,b.school));
+      if(b.country) lookup(await one(db,'SELECT id FROM schools WHERE country=? AND active=1 LIMIT 1',b.country));
+    }
     const reference=id(), secret=token();
-    await commit(reference,put(db,'INSERT INTO accounts(id,username,password,role) VALUES(?,?,?,?)',reference,b.username.toLowerCase(),await password(secret),b.role));
+    await commit(reference,
+      put(db,'INSERT INTO accounts(id,username,password,role) VALUES(?,?,?,?)',reference,b.username.toLowerCase(),await password(secret),b.role),
+      ...(b.school?[put(db,'INSERT INTO mandates(account_id,association_id,school_id) VALUES(?,?,?)',reference,b.association,b.school)]:[]),
+      ...(b.country?[put(db,'INSERT INTO association_country_mandates(account_id,association_id,country) VALUES(?,?,?)',reference,b.association,b.country)]:[]));
     return result({reference,temporaryPassword:secret});
   } else if(command==='account-access') {
     const b=await input(z.object({id:uuid,active:z.boolean(),reset:z.boolean().default(false)}));
@@ -877,6 +933,14 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
     const b=await input(z.object({account:uuid,association:uuid,school:uuid,expires:date.nullish(),active:z.boolean()}));
     lookup(await one(db,"SELECT id FROM accounts WHERE id=? AND role='association'",b.account));
     await commit(b.account,put(db,`INSERT INTO mandates(account_id,association_id,school_id,expires,active) VALUES(?,?,?,?,?) ON CONFLICT(account_id,association_id,school_id) DO UPDATE SET expires=excluded.expires,active=excluded.active`,b.account,b.association,b.school,b.expires?Date.parse(b.expires)/1000:null,+b.active));
+  } else if(command==='country-mandate') {
+    const b=await input(z.object({account:uuid,association:uuid,country:clean(100),expires:date.nullish(),active:z.boolean()}));
+    lookup(await one(db,"SELECT id FROM accounts WHERE id=? AND role='association'",b.account));
+    lookup(await one(db,'SELECT id FROM parent_associations WHERE id=?',b.association));
+    lookup(await one(db,'SELECT id FROM schools WHERE country=? AND active=1 LIMIT 1',b.country));
+    await commit(b.account,put(db,`INSERT INTO association_country_mandates(account_id,association_id,country,expires,active)
+      VALUES(?,?,?,?,?) ON CONFLICT(account_id,association_id,country) DO UPDATE SET expires=excluded.expires,active=excluded.active`,
+      b.account,b.association,b.country,b.expires?Date.parse(b.expires)/1000:null,+b.active));
   } else if(command==='observer') {
     const b=await input(z.object({account:uuid,category:z.enum(categories),identity:clean(200),organization:clean(200),function:clean(200),method:clean(500),verified:z.boolean(),active:z.boolean(),expires:date.nullish(),scopes:z.array(z.object({kind:z.enum(['country','school','case','outreach']),value:clean(120)})).max(50)}));
     lookup(await one(db,"SELECT id FROM accounts WHERE id=? AND role='observer'",b.account));
@@ -888,6 +952,7 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
       put(db,`INSERT INTO verification_log(kind,record_id,admin_id,method,result) VALUES('observer',?,?,?,?)`,b.account,account,b.method,b.verified?'verified':'refused'));
   } else if(command==='verify') {
     const b=await input(z.object({kind:z.enum(['case','outreach','support']),id:uuid,state:z.enum(review),contact:z.boolean().default(false),parent:z.boolean().default(false),admissible:z.boolean().default(false),method:clean(800),notes:optional(1500),confirmedExisting:uuid.optional()}));
+    if(b.kind==='case') must(verificationMethods.some(method=>method===b.method),'Choisissez une méthode de vérification proposée.',422);
     const table=b.kind==='support'?'support_queue':tableFor(b.kind);
     const r=lookup(await one(db,`SELECT * FROM ${table} WHERE id=?`,b.id));
     must(b.kind!=='support'||r.state!=='withdrawn','Ce soutien a été retiré.',409);
@@ -962,7 +1027,8 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
     must(kinds.includes(v.kind));
     checkPublicationText(v);
     const table=tableFor(v.kind);
-    const r=lookup(await one(db,`SELECT * FROM ${table} WHERE id=? AND verification='verified'`,v.record_id));
+    const r=lookup(await one(db,`SELECT current.* FROM ${table} current WHERE id=? AND (verification='verified'
+      ${v.kind==='case'&&v.audience==='shared'?`OR (verification IN ('pending','incomplete') AND ${granted('case','current.id',"'ape_review'")})`:''})`,v.record_id));
     must(v.kind!=='outreach'||v.revision===r.revision,'Préparez une version à partir de la dernière actualisation.',409);
     if(v.audience==='public') {
       const [updated]=await commit(v.id,

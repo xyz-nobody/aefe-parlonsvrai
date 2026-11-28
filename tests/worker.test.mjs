@@ -20,7 +20,7 @@ const bulk=async(path,role,body,override={})=>{
   const content=res.headers.get('Content-Type')??'';
   return {status:res.status,body:content.includes('json')?await res.json():await res.text(),headers:res.headers};
 };
-const verify=(id,kind='case')=>bulk('/api/admin/verify','admin',{id,kind,state:'verified',contact:true,parent:true,admissible:true,method:'Conversation privée et canal de confiance'});
+const verify=(id,kind='case')=>bulk('/api/admin/verify','admin',{id,kind,state:'verified',contact:true,parent:true,admissible:true,method:'Écrit sur WhatsApp'});
 before(async()=>{
   const bundle=await build({entryPoints:['worker/index.ts'],bundle:true,format:'esm',platform:'browser',write:false});
   mf=new Miniflare(convertV4MiniflareOptions({
@@ -105,14 +105,16 @@ test('Consentements par catégorie, mandats, vérification préalable, retrait e
 
   await run('UPDATE mandates SET school_id=? WHERE account_id=?',other,otherRep);
   await expect(bulk('/api/parent/case/'+record+'/consent','parent',{allAssociations:true,associations:[association],press:true,public:true}));
+  assert.equal((await expect(bulk('/api/workspace','other'))).case.length,0);
+  const countryMandate={account:otherRep,association:notChosen,country:'France externe'};
+  await expect(bulk('/api/admin/country-mandate','admin',{...countryMandate,active:true}));
   const broadlyShared=(await expect(bulk('/api/workspace','other'))).case[0];
   assert.equal(broadlyShared.body,'Version expurgée');
   assert.doesNotMatch(JSON.stringify(broadlyShared),/student|Enfant confidentiel|Récit original/);
   assert.equal((await expect(bulk('/api/workspace','elected'))).case.length,0);
   assert.equal((await expect(bulk('/api/cases'))).total,0);
-  await run('UPDATE mandates SET active=0 WHERE account_id=?',otherRep);
+  await expect(bulk('/api/admin/country-mandate','admin',{...countryMandate,active:false}));
   assert.equal((await expect(bulk('/api/workspace','other'))).case.length,0);
-  await run('UPDATE mandates SET active=1 WHERE account_id=?',otherRep);
   await expect(bulk('/api/parent/case/'+record+'/consent','parent',{associations:[association],press:true,public:true}));
   assert.equal((await expect(bulk('/api/workspace','other'))).case.length,0);
   await run('UPDATE mandates SET school_id=? WHERE account_id=?',school,otherRep);
@@ -187,6 +189,45 @@ test('Publication par version et positions sous mandat, soutiens concurrents et 
   await expect(bulk('/api/parent/withdraw-support','parent',{request:record}));
   assert.equal((await expect(bulk('/api/cases/'+record))).supports,0);
 });
+test('Un examen APE nécessite l’accord, le périmètre et une version expurgée contrôlée',async()=>{
+  const consent={allAssociations:true,associationReview:true,shareIdentity:true};
+  const body={key:uid(),school,category:'Autre',title:'Titre original',original:'Récit confidentiel',desired:'Une réponse',
+    applicant:{first:'Prénom privé déclaré',last:'Nom privé déclaré'},relationship:'Parent d’élève',consent};
+  const target=(await expect(bulk('/api/submit','parent',body),201)).reference;
+  const progress='/api/workspace/case/'+target+'/progress';
+  const contact='/api/workspace/case/'+target+'/contact';
+  const review={request:target,association:notChosen,method:'Adhérent d’une APE',result:'confirmed'};
+  await expect(bulk('/api/workspace/review','other',review),404);
+  const version=await expect(bulk('/api/admin/version','admin',{kind:'case',id:target,audience:'shared',title:'Version de travail',body:'Récit expurgé'}));
+  await expect(bulk('/api/admin/publish','admin',{id:version.reference}));
+  await run('UPDATE mandates SET school_id=? WHERE account_id=?',other,otherRep);
+  await expect(bulk('/api/workspace/review','other',review),404);
+  const countryMandate={account:otherRep,association:notChosen,country:'France externe'};
+  await expect(bulk('/api/admin/country-mandate','admin',{...countryMandate,active:true}));
+  const queue=(await expect(bulk('/api/workspace','other'))).reviewCases;
+  assert.equal(queue.find(r=>r.id===target).body,'Récit expurgé');
+  assert.doesNotMatch(JSON.stringify(queue),/Récit confidentiel|Nom privé déclaré|33612345678/);
+  assert.deepEqual(await expect(bulk(contact,'other')),{first:'Prénom privé déclaré',last:'Nom privé déclaré'});
+  await expect(bulk(progress,'other'),404);
+  await expect(bulk('/api/workspace/review','elected',review),403);
+  await expect(bulk('/api/workspace/review','other',review));
+  const newAccount=await expect(bulk('/api/admin/account','admin',{username:'Nouvelle-APE',role:'association',association:notChosen,country:'France externe'}));
+  assert.ok(newAccount.temporaryPassword);
+  assert.equal((await first('SELECT country FROM association_country_mandates WHERE account_id=?',newAccount.reference)).country,'France externe');
+
+  const dossier=await expect(bulk('/api/admin/case/'+target,'admin'));
+  assert.equal(dossier.reviews[0].method,'Adhérent d’une APE');
+  assert.equal(dossier.contact.phone,'+33612345678');
+  await expect(verify(target));
+  await expect(bulk(progress,'other'));
+  await expect(bulk('/api/cases/'+target),404);
+  await expect(bulk('/api/parent/case/'+target+'/consent','parent',{}));
+  await expect(bulk(progress,'other'),404);
+  await expect(bulk(contact,'other'),404);
+  await expect(bulk('/api/admin/country-mandate','admin',{...countryMandate,active:false}));
+  await run('UPDATE mandates SET school_id=? WHERE account_id=?',school,otherRep);
+});
+
 test('Un dépôt avec un numéro connu ne crée pas de session. Le lien doit être confirmé et est à usage unique',async()=>{
   const r=await bulk('/api/submit',null,{key:uid(),school,category:'Autre',title:'Dépôt distinct',original:'Récit',desired:'Demande',consent:{},contact:{first:'Samira',last:'Bernard',phone:'+33612345678',relationship:'Parent d’élève',contact:true}});
   assert.equal(r.status,201,JSON.stringify(r.body));assert.equal(r.headers.get('set-cookie'),null);

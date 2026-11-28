@@ -10,7 +10,7 @@
 
 Dans **Opérations → Créer un compte individuel**, choisissez **Représentant d’association** ou **Observateur** et conservez l’identifiant du compte affiché après création.
 
-- **Représentant d’association**. Créez ou sélectionnez l’association, activez son **Rattachement association – établissement**, puis ajoutez un **Mandat d’association** au compte pour cet établissement. Répétez le mandat pour chaque établissement concerné.
+- **Représentant d’association**. Créez ou sélectionnez l’association, activez son **Rattachement association – établissement**, puis choisissez l’établissement ou le pays dans **Créer un compte individuel**. Pour ajouter des droits ultérieurement, utilisez **Mandat d’association**. Répétez le mandat pour chaque établissement concerné. **Mandat d’association par pays** ouvre aussi la lecture et la participation aux vérifications dans le pays indiqué, selon les accords des parents. Il n’accorde pas les droits de publication ou de position d’un mandat d’établissement.
 - **Observateur**. Utilisez **Habilitation observateur** pour consigner la vérification et préciser la catégorie, les périmètres et l’échéance éventuelle. Saisissez un périmètre par ligne, par exemple `country:Maroc` ou `school:<identifiant de l’établissement>`.
 - **Connexion du titulaire**. Transmettez-lui son identifiant et son mot de passe temporaire en privé. Il utilise le formulaire **Associations et observateurs** sur `/connexion` et renouvelle son mot de passe avant d’ouvrir `/espace`. Pour un compte auparavant connecté par WhatsApp, utilisez **Compte, suspension et récupération** pour générer un mot de passe temporaire.
 
@@ -18,9 +18,11 @@ Pour un parent, le dépôt et le suivi passent par la connexion WhatsApp de la p
 
 ## Mettre une doléance en ligne
 
-Dans **Administration → Dossiers et files → File des doléances**, ouvrez la demande. La fiche regroupe **Vérifier la doléance**, **Diffusion** et **Avancement**. Après avoir préparé la version publique, le parent l’approuve depuis **Suivi parent**. Le bouton **Valider et publier cette version** apparaît quand le dossier est vérifié et la version approuvée. Dans **Avancement**, changez l’étape du suivi et ajoutez une réponse ou une action datée. Les actions validées apparaissent dans le suivi du parent et dans la chronologie d’une doléance publique.
+Dans **Administration → Doléances**, ouvrez la demande et consultez les coordonnées privées et le dossier original. Choisissez une méthode de vérification parmi **Appel**, **Écrit sur WhatsApp**, **Adhérent d’une APE** ou **Connu par une APE**. Si le parent l’a autorisé, préparez et validez une version expurgée pour qu’une APE habilitée puisse contribuer à la vérification. Elle transmet son constat depuis **Doléances → Doléances à vérifier**. L’administration conserve la décision de recevabilité.
 
-Le parent peut autoriser séparément la consultation de son numéro WhatsApp pour une doléance. Un représentant ou observateur déjà autorisé à consulter la version partagée peut alors demander d’afficher le numéro depuis l’espace privé. Chaque accès est contrôlé par le Worker. L’accord est révocable depuis le suivi et le numéro est absent des réponses publiques.
+Dans **Suivi interne**, changez l’étape et ajoutez les actions datées. Les APE et observateurs ont un onglet du même nom qui affiche l’état et les actions validées des dossiers dont ils peuvent lire la version expurgée, même sans publication publique. Le parent retrouve aussi ces actions dans son suivi.
+
+Les nom et prénom et le numéro WhatsApp font l’objet d’accords distincts sur la doléance. Les destinataires habilités peuvent afficher uniquement les champs autorisés. Les informations sur l’enfant et l’original restent dans le dossier privé de l’auteur et de l’administration. Le public reçoit la version expurgée et aucun champ de contact.
 
 L’équipe prépare une version expurgée destinée au public. Le parent l’approuve depuis son suivi. Après vérification du dossier, l’administration peut publier la version approuvée. Si le parent a aussi autorisé le partage avec l’association, un représentant muni d’un mandat actif pour cet établissement peut relire la version dans **Versions à relire et à publier**, puis choisir **Valider et publier**. Le nom de l’association apparaît alors sur la fiche publique et dans la liste des doléances.
 
@@ -32,7 +34,7 @@ Depuis la fiche dans l’espace professionnel, le bouton **Soutenir au nom de…
 |---|---|---|
 | Visiteur | Annuaire, versions publiques validées, positions approuvées, KPI de données validées et consenties | Déposer, demander un soutien à vérifier, signaler un contenu |
 | Parent vérifié | Ses dossiers, coordonnées d’échanges, versions à relire et soutiens | Déposer, compléter, autoriser ou retirer les partages, approuver sa version publique, tenir son journal et exprimer ou retirer son soutien |
-| Association | Public et version expurgée validée, avec mandat actif et accord du parent. Un accord à toutes les APE ouvre la lecture d’une doléance aux représentants habilités quel que soit leur établissement. Les accords individuels existants et les démarches gardent leur périmètre local. | Valider et publier une version approuvée sous mandat et consentement, soutenir une doléance publique, proposer des positions et actions |
+| Association | Public et version expurgée validée, avec mandat actif et accord du parent. Pour les doléances, un mandat de l’établissement ou du pays est requis. Les accords individuels existants et les démarches gardent leur périmètre local. | Valider et publier une version approuvée sous mandat et consentement, soutenir une doléance publique, proposer des positions et actions |
 | Journaliste, élu, fonctionnaire | Public et version expurgée vérifiée, si qualité vérifiée, habilitation active, périmètre et consentement à la catégorie correspondants | Gérer sa session et son mot de passe |
 | Administration | Originaux, échanges, versions, consentements et audit | Vérifier, modérer, publier sous condition, administrer la configuration et les accès |
 
