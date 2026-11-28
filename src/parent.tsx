@@ -1,7 +1,7 @@
 import { parentRelationship,schoolRelationships,studentClasses } from '../relationships';
 import { WhatsAppSignIn } from './whatsapp-signin';
 import { useState,type FormEvent } from 'react';
-import { Challenge,ConsentFields,DeleteComplaint,Field,Load,Page,SchoolPicker,Select,WhatsApp,caseCategories,channels,dateLabel,emptyConsent,eventTypes,follow,formData,meetings,nature,publication,ratings,useConfig,useData,useMutation,verification,type Row } from './common';
+import { Challenge,ConsentFields,DeleteComplaint,Field,Load,Page,SchoolPicker,Select,WhatsApp,caseCategories,channels,dateLabel,emptyConsent,eventTypes,follow,formData,hasPrivateRecipients,meetings,nature,publication,ratings,useConfig,useData,useMutation,verification,type Row } from './common';
 
 function NameFields({values}:{values:Row}) {
   return <div className="grid two">
@@ -17,8 +17,13 @@ export function Deposit() {
     ? <Page title="Déposer une doléance"><WhatsAppSignIn/></Page>
     : <DepositForm parent={a?.role==='parent'}/>}</Load>;
 }
+function complaintSharing(value:ReturnType<typeof emptyConsent>) {
+  const privateRecipients=hasPrivateRecipients(value);
+  return {...value,shareOriginal:privateRecipients,associationReview:value.allAssociations,
+    sharePhone:privateRecipients&&value.sharePhone,shareIdentity:privateRecipients&&value.shareIdentity};
+}
 function defaultComplaintConsent() {
-  return {...emptyConsent(),allAssociations:true,press:true,elected:true,official:true,public:true};
+  return complaintSharing({...emptyConsent(),allAssociations:true,press:true,elected:true,official:true,public:true});
 }
 function DepositForm({parent}:{parent:boolean}) {
   const [step,setStep]=useState(0),[values,setValues]=useState<Row>({}),[school,setSchool]=useState('');
@@ -50,7 +55,7 @@ function DepositForm({parent}:{parent:boolean}) {
         <Field label="Classe de l’enfant (facultatif)"><select name="studentClass" defaultValue={values.studentClass??''}><option value="">Choisir une classe</option>{studentClasses.map(level=><option key={level}>{level}</option>)}</select></Field>
       </>}</fieldset>}
     {step===1&&<><h2>Décrire la doléance</h2><p>Évitez les noms d’enfants, les coordonnées de tiers et les informations sensibles inutiles.</p><Field label="Sujet"><input name="title" required maxLength={180} defaultValue={values.title}/></Field><Field label="Catégorie"><select name="category" required defaultValue={values.category??''}><option value="">Choisir</option>{caseCategories.map(c=><option key={c}>{c}</option>)}</select></Field><Field label="Faits, dates ou période"><textarea name="original" rows={6} required maxLength={12000} defaultValue={values.original}/></Field><Field label="Changement ou réponse souhaitée"><textarea name="desired" rows={3} required maxLength={12000} defaultValue={values.desired}/></Field></>}
-    {step===2&&<><p>Décochez les options de diffusion que vous ne souhaitez pas autoriser. Le partage des coordonnées et la participation des APE à la vérification demandent des accords distincts.</p><ConsentFields school={school} value={consent} change={setConsent}/></>}
+    {step===2&&<><p>Décochez les destinataires et options que vous ne souhaitez pas autoriser.</p><ConsentFields school={school} value={consent} change={value=>setConsent(complaintSharing(value))} deposit/></>}
     {step===3&&<><h2>Vérifier avant l’envoi</h2><p><strong>{values.title}</strong> · {values.category}</p><p>{relationship}</p>{parent&&<p>Contact privé · {values.first} {values.last}</p>}{[values.studentFirst,values.studentLast,values.studentClass].some(Boolean)&&<p>Informations privées sur l’enfant · {[values.studentFirst,values.studentLast].filter(Boolean).join(' ')} {values.studentClass&&' · '+values.studentClass}</p>}<p className="preline">{values.original}</p><p className="preline">{values.desired}</p><p>{consent.allAssociations?'Toutes les associations habilitées':'Aucun partage avec les associations'}{consent.press?' · journalistes':''}{consent.elected?' · élus de la République':''}{consent.official?' · fonctionnaires':''}{consent.public?' · proposition de publication':''}.</p>{(consent.sharePhone||consent.shareIdentity)&&<p>Coordonnées accessibles aux destinataires privés autorisés · {[consent.shareIdentity&&'prénom et nom',consent.sharePhone&&'numéro WhatsApp'].filter(Boolean).join(', ')}.</p>}{consent.associationReview&&<p>Participation des APE habilitées à la vérification autorisée.</p>}<p>Vous et l’équipe pouvez voir le dossier original. {consent.shareOriginal?'Les destinataires privés sélectionnés pourront lire votre texte tel que vous l’avez rédigé, après contrôle.':'Votre texte reste privé tant que vous n’autorisez pas sa lecture.'} La publication exige votre approbation et la validation de l’équipe.</p>{!parent&&<><p>Contact privé · {values.first} {values.last} · {values.phone}</p><Challenge change={setProof} attempt={attempt}/></>}</>}
     <div className="buttons">{step>0&&<button type="button" className="secondary" onClick={()=>setStep(step-1)}>Étape précédente</button>}<button className="primary" disabled={m.busy}>{step===3?'Confirmer mes choix et envoyer':'Continuer'}</button></div>{m.status}</form>
   </Page>;

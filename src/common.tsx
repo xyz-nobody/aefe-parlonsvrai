@@ -123,16 +123,17 @@ export function SchoolPicker({value,change}:{value:string;change:(id:string)=>vo
 }
 export const emptyConsent=()=>({associations:[] as string[],allAssociations:false,sharePhone:false,shareIdentity:false,associationReview:false,shareOriginal:false,press:false,elected:false,official:false,public:false,stats:false});
 export type Consent=ReturnType<typeof emptyConsent>;
-export function ConsentFields({school,value,change,stats=false}:{school:string;value:Consent;change:(c:Consent)=>void;stats?:boolean}) {
+export const hasPrivateRecipients=(value:Consent)=>value.allAssociations||value.press||value.elected||value.official||value.associations.length>0;
+export function ConsentFields({school,value,change,stats=false,deposit=false}:{school:string;value:Consent;change:(c:Consent)=>void;stats?:boolean;deposit?:boolean}) {
   const label=useConfig().associationLabel??'Associations de parents d’élèves';
   const showSchoolAssociations=stats||value.associations.length>0;
   const data=useData(showSchoolAssociations&&school?'/schools/'+school:'/config');
   const associations:Row[]=showSchoolAssociations&&school?data.data?.associations??[]:[];
   return <fieldset><legend>Vos choix de partage</legend>
-    <p>Chaque accord concerne ce dossier uniquement. Il s’applique après vérification, dans le périmètre des destinataires habilités aujourd’hui ou ultérieurement, et peut être retiré depuis votre suivi.</p>
-    <h3>{label}</h3>
-    {!stats&&<><label className="check"><input type="checkbox" checked={value.allAssociations} onChange={e=>change({...value,allAssociations:e.target.checked})}/>Autoriser toutes les associations de parents d’élèves habilitées à lire la doléance partagée</label>
-      <p className="muted">Ce choix inclut les APE habilitées pour cet établissement ou son pays, y compris celles habilitées ultérieurement. La lecture est ouverte après vérification et contrôle du texte.</p>
+    <p>{deposit?'Les destinataires cochés pourront lire votre texte tel que vous l’avez rédigé, après contrôle par l’équipe et dans leur périmètre. Vous pourrez retirer cet accord depuis votre suivi.':'Chaque accord concerne ce dossier uniquement. Il s’applique après vérification, dans le périmètre des destinataires habilités aujourd’hui ou ultérieurement, et peut être retiré depuis votre suivi.'}</p>
+    {!deposit&&<h3>{label}</h3>}
+    {!stats&&<><label className="check"><input type="checkbox" checked={value.allAssociations} onChange={e=>change({...value,allAssociations:e.target.checked})}/>{deposit?`${label} habilitées pour l’établissement ou le pays, avec participation à la vérification avant validation`:'Autoriser toutes les associations de parents d’élèves habilitées à lire la doléance partagée'}</label>
+      {!deposit&&<p className="muted">Ce choix inclut les APE habilitées pour cet établissement ou son pays, y compris celles habilitées ultérieurement. La lecture est ouverte après vérification et contrôle du texte.</p>}
     </>}
     {showSchoolAssociations&&data.error&&<p role="alert">{data.error}</p>}
     {showSchoolAssociations&&school&&!data.data&&!data.error&&<p role="status">Chargement des associations…</p>}
@@ -140,8 +141,9 @@ export function ConsentFields({school,value,change,stats=false}:{school:string;v
     {stats&&school&&data.data&&!associations.length&&<p>Aucune association référencée. <a href="/correction">Suggérer un ajout</a>.</p>}
     {!stats&&value.associations.length>0&&<div><p>Partages individuels déjà autorisés : {value.associations.map(id=>associations.find(a=>a.id===id)?.name??'Association précédemment sélectionnée').join(', ')}.</p><button type="button" className="secondary" onClick={()=>change({...value,associations:[]})}>Retirer les partages individuels</button></div>}
     {Object.entries(identityCategories).map(([k,label])=><label className="check" key={k}><input type="checkbox" checked={value[k as 'press']} onChange={e=>change({...value,[k]:e.target.checked})}/>{label} vérifiés et habilités</label>)}
-    {!stats&&<label className="check"><input type="checkbox" checked={value.sharePhone} onChange={e=>change({...value,sharePhone:e.target.checked})}/>Autoriser les associations et observateurs que j’ai choisis à consulter mon numéro WhatsApp pour me recontacter en privé. Mon numéro ne sera jamais affiché sur la fiche publique.</label>}
-    {!stats&&<>
+    {deposit&&hasPrivateRecipients(value)&&<label className="check"><input type="checkbox" checked={value.sharePhone&&value.shareIdentity} onChange={e=>change({...value,sharePhone:e.target.checked,shareIdentity:e.target.checked})}/>Partager en privé mon prénom, mon nom et mon numéro WhatsApp avec les destinataires cochés. Ces coordonnées restent hors de la fiche publique.</label>}
+    {!stats&&!deposit&&<label className="check"><input type="checkbox" checked={value.sharePhone} onChange={e=>change({...value,sharePhone:e.target.checked})}/>Autoriser les associations et observateurs que j’ai choisis à consulter mon numéro WhatsApp pour me recontacter en privé. Mon numéro ne sera jamais affiché sur la fiche publique.</label>}
+    {!stats&&!deposit&&<>
       <label className="check"><input type="checkbox" checked={value.shareOriginal} onChange={e=>change({...value,shareOriginal:e.target.checked})}/>Autoriser la lecture de mon sujet, de mon récit et de ma demande tels que je les ai rédigés, par les destinataires privés choisis</label>
       <p className="muted">Relisez votre texte et retirez les noms d’enfants, numéros de téléphone et coordonnées. Utilisez les champs privés dédiés pour ces informations.</p>
       <label className="check"><input type="checkbox" checked={value.shareIdentity} onChange={e=>change({...value,shareIdentity:e.target.checked})}/>Partager en privé mon prénom et mon nom avec les associations et observateurs autorisés pour cette doléance</label>
