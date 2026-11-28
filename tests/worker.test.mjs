@@ -73,7 +73,7 @@ test('Références juridiques publiques par pays',async()=>{
   assert.equal(rows.find(row=>row.country==='Vietnam').parliament_url,null);
 });
 test('Consentements par catégorie, mandats, vérification préalable, retrait et suspension',async()=>{
-  const b={key:uid(),school,category:'Autre',title:'Titre privé',original:'Récit original jamais diffusé',desired:'Demande privée',relationship:'Parent d’élève',student:{first:'Enfant confidentiel',className:'Classe confidentielle'},consent:{associations:[association],press:true,public:true}};
+  const b={key:uid(),school,category:'Autre',title:'Titre privé',original:'Récit original jamais diffusé',desired:'Demande privée',applicant:{first:'Prénom privé déclaré',last:'Nom privé déclaré'},relationship:'Parent d’élève',student:{first:'Enfant confidentiel',className:'Classe confidentielle'},consent:{associations:[association],press:true,public:true}};
   record=(await expect(bulk('/api/submit','parent',b),201)).reference;
   await expect(bulk('/api/submit','parent',b));
   const shared=await expect(bulk('/api/admin/version','admin',{kind:'case',id:record,audience:'shared',title:'Titre partagé',body:'Version expurgée'}));
@@ -121,7 +121,7 @@ test('Publication par version et positions sous mandat, soutiens concurrents et 
   await expect(bulk('/api/admin/publish','admin',{id:revised.reference}),409);
   const item=await expect(bulk('/api/cases/'+record));
   assert.equal(item.title,'Titre public');
-  assert.doesNotMatch(JSON.stringify(item),/Titre privé|original jamais diffusé|33612345678|Nom secret|student|Enfant confidentiel|Classe confidentielle/);
+  assert.doesNotMatch(JSON.stringify(item),/Titre privé|original jamais diffusé|33612345678|Nom secret|Nom privé déclaré|student|Enfant confidentiel|Classe confidentielle/);
   await expect(bulk('/api/workspace/position','other',{request:record,association,stance:'supports'}),403);
   await expect(bulk('/api/workspace/position','association',{request:record,association,stance:'supports'}));
   const proposal=await first('SELECT id FROM position_proposals');

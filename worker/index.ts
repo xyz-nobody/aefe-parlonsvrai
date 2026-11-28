@@ -439,13 +439,14 @@ async function whatsappSession(env:Env,parent:string|null,account:string|null,se
   return new Response(null,{status:303,headers});
 }
 
+const applicantSchema=z.object({first:clean(80),last:clean(80)});
 const studentSchema=z.object({first:optional(80),last:optional(80),className:optional(60)});
-const contactSchema=z.object({first:clean(80),last:clean(80),phone:clean(40),relationship:clean(200),contact:z.literal(true)});
+const contactSchema=applicantSchema.extend({phone:clean(40),relationship:clean(200),contact:z.literal(true)});
 async function submit(req:Request,env:Env,path:string,input:Input,actor:Actor) {
   must(!actor||actor.role==='parent');
   must(!requiresWhatsApp(env)||actor?.whatsapp,'Connectez-vous avec WhatsApp avant d’envoyer votre demande.',401);
   const db=env.DB;
-  const b=await input(z.object({key:uuid,contact:contactSchema.optional(),proof:optional(3000),school:uuid.optional(),category:z.enum(caseCategories).optional(),title:clean(180).optional(),original:text.optional(),desired:text.optional(),consent:selection.optional(),request:uuid.optional(),abbreviated:z.boolean().default(false),relationship:z.enum(schoolRelationships).optional(),student:studentSchema.optional()}));
+  const b=await input(z.object({key:uuid,contact:contactSchema.optional(),proof:optional(3000),school:uuid.optional(),category:z.enum(caseCategories).optional(),title:clean(180).optional(),original:text.optional(),desired:text.optional(),consent:selection.optional(),request:uuid.optional(),abbreviated:z.boolean().default(false),relationship:z.enum(schoolRelationships).optional(),student:studentSchema.optional(),applicant:applicantSchema.optional()}));
   const relationship=b.relationship??b.contact?.relationship;
   const student=b.student&&Object.values(b.student).some(Boolean)?b.student:null;
   must(!student||(path==='/api/submit'&&relationship===parentRelationship),'Les informations sur l’enfant sont réservées aux doléances déposées par un parent d’élève.',422);
@@ -487,6 +488,13 @@ async function submit(req:Request,env:Env,path:string,input:Input,actor:Actor) {
   } else {
     must(b.school&&b.category&&b.title&&b.original&&b.desired&&b.consent&&schoolRelationships.some(choice=>choice===relationship),'Complétez les champs du dossier.',422);
     await verifySchool(db,b.school);
+    if(actor) {
+      must(b.applicant,'Indiquez votre prénom et votre nom.',422);
+      const profile=lookup(await one(db,'SELECT contact FROM parents WHERE id=? AND active=1',parent));
+      const contact=await unseal(env.CONTACT_KEY,profile.contact);
+      writes.push(put(db,'UPDATE parents SET contact=? WHERE id=? AND active=1',
+        await seal(env.CONTACT_KEY,{...contact,...b.applicant}),parent));
+    }
     writes.push(put(db,`INSERT INTO requests(id,parent_id,school_id,category,title,original,desired,relationship,contact_confirmed,parent_verified,publication,student_details) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
       reference,parent,b.school,b.category,b.title,b.original,b.desired,relationship,+!!actor,+!!actor?.verified,b.consent.public?'proposed':'private',student?await seal(env.CONTACT_KEY,student):null));
     writes.push(...await consentWrites(db,'case',reference,parent,b.school,b.consent));
