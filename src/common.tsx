@@ -103,19 +103,24 @@ export function SchoolPicker({value,change}:{value:string;change:(id:string)=>vo
     </div>;
   }}</Load>;
 }
-export const emptyConsent=()=>({associations:[] as string[],press:false,elected:false,official:false,public:false,stats:false});
+export const emptyConsent=()=>({associations:[] as string[],allAssociations:false,press:false,elected:false,official:false,public:false,stats:false});
 export type Consent=ReturnType<typeof emptyConsent>;
 export function ConsentFields({school,value,change,stats=false}:{school:string;value:Consent;change:(c:Consent)=>void;stats?:boolean}) {
   const label=useConfig().associationLabel??'Associations de parents d’élèves';
-  const data=useData(school?'/schools/'+school:'/config');
-  const associations:Row[]=school?data.data?.associations??[]:[];
+  const showSchoolAssociations=stats||value.associations.length>0;
+  const data=useData(showSchoolAssociations&&school?'/schools/'+school:'/config');
+  const associations:Row[]=showSchoolAssociations&&school?data.data?.associations??[]:[];
   return <fieldset><legend>Vos choix de partage</legend>
     <p>Chaque accord concerne ce dossier uniquement. Il s’applique après vérification, dans le périmètre des destinataires habilités aujourd’hui ou ultérieurement, et peut être retiré depuis votre suivi.</p>
     <h3>{label}</h3>
-    {data.error&&<p role="alert">{data.error}</p>}
-    {school&&!data.data&&!data.error&&<p role="status">Chargement des associations…</p>}
-    {associations.map(a=><label className="check" key={a.id}><input type="checkbox" checked={value.associations.includes(a.id)} onChange={e=>change({...value,associations:e.target.checked?[...value.associations,a.id]:value.associations.filter(x=>x!==a.id)})}/>{a.name}</label>)}
-    {school&&data.data&&!associations.length&&<p>Aucune association référencée. <a href="/correction">Suggérer un ajout</a>.</p>}
+    {!stats&&<><label className="check"><input type="checkbox" checked={value.allAssociations} onChange={e=>change({...value,allAssociations:e.target.checked})}/>Autoriser toutes les associations de parents d’élèves habilitées à lire la version expurgée</label>
+      <p className="muted">Ce choix inclut les associations d’autres établissements et celles habilitées ultérieurement. Le partage commence après vérification et validation de la version expurgée.</p>
+    </>}
+    {showSchoolAssociations&&data.error&&<p role="alert">{data.error}</p>}
+    {showSchoolAssociations&&school&&!data.data&&!data.error&&<p role="status">Chargement des associations…</p>}
+    {stats&&associations.map(a=><label className="check" key={a.id}><input type="checkbox" checked={value.associations.includes(a.id)} onChange={e=>change({...value,associations:e.target.checked?[...value.associations,a.id]:value.associations.filter(x=>x!==a.id)})}/>{a.name}</label>)}
+    {stats&&school&&data.data&&!associations.length&&<p>Aucune association référencée. <a href="/correction">Suggérer un ajout</a>.</p>}
+    {!stats&&value.associations.length>0&&<div><p>Partages individuels déjà autorisés : {value.associations.map(id=>associations.find(a=>a.id===id)?.name??'Association précédemment sélectionnée').join(', ')}.</p><button type="button" className="secondary" onClick={()=>change({...value,associations:[]})}>Retirer les partages individuels</button></div>}
     {Object.entries(identityCategories).map(([k,label])=><label className="check" key={k}><input type="checkbox" checked={value[k as 'press']} onChange={e=>change({...value,[k]:e.target.checked})}/>{label} vérifiés et habilités</label>)}
     <label className="check"><input type="checkbox" checked={value.public} onChange={e=>change({...value,public:e.target.checked})}/>Proposer une version publique à approuver avant publication</label>
     {stats&&<label className="check"><input type="checkbox" checked={value.stats} onChange={e=>change({...value,stats:e.target.checked})}/>Contribuer aux statistiques publiques agrégées après contrôle</label>}

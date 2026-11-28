@@ -88,6 +88,20 @@ test('Consentements par catégorie, mandats, vérification préalable, retrait e
     assert.doesNotMatch(JSON.stringify(entry),/student|Enfant confidentiel|Classe confidentielle/);
   }
   for(const role of ['other','elected','official']) assert.equal((await expect(bulk('/api/workspace',role))).case.length,0);
+  await run('UPDATE mandates SET school_id=? WHERE account_id=?',other,otherRep);
+  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{allAssociations:true,associations:[association],press:true,public:true}));
+  const broadlyShared=(await expect(bulk('/api/workspace','other'))).case[0];
+  assert.equal(broadlyShared.body,'Version expurgée');
+  assert.doesNotMatch(JSON.stringify(broadlyShared),/student|Enfant confidentiel|Récit original/);
+  assert.equal((await expect(bulk('/api/workspace','elected'))).case.length,0);
+  assert.equal((await expect(bulk('/api/cases'))).total,0);
+  await run('UPDATE mandates SET active=0 WHERE account_id=?',otherRep);
+  assert.equal((await expect(bulk('/api/workspace','other'))).case.length,0);
+  await run('UPDATE mandates SET active=1 WHERE account_id=?',otherRep);
+  await expect(bulk('/api/parent/case/'+record+'/consent','parent',{associations:[association],press:true,public:true}));
+  assert.equal((await expect(bulk('/api/workspace','other'))).case.length,0);
+  await run('UPDATE mandates SET school_id=? WHERE account_id=?',school,otherRep);
+
   for(const role of ['press','elected','official']) {
     await expect(bulk('/api/workspace/position',role,{request:record,association,stance:'supports'}),403);
     await expect(bulk('/api/parent/outreach',role,{}),403);

@@ -57,7 +57,7 @@ function today() { return new Date().toISOString().slice(0,10); }
 function validDates(sent:string,...dates:(string|null|undefined)[]) {
   must(dates.every(d=>!d || (d>=sent && d<=today())),'Vérifiez les dates des événements.',422);
 }
-const selection = z.object({associations:z.array(uuid).max(20).default([]),press:z.boolean().default(false),elected:z.boolean().default(false),official:z.boolean().default(false),public:z.boolean().default(false),stats:z.boolean().default(false)});
+const selection = z.object({associations:z.array(uuid).max(20).default([]),allAssociations:z.boolean().default(false),press:z.boolean().default(false),elected:z.boolean().default(false),official:z.boolean().default(false),public:z.boolean().default(false),stats:z.boolean().default(false)});
 async function verifySchool(db:D1Database,school:string) {
   lookup(await one(db,'SELECT id FROM schools WHERE id=? AND active=1',school));
 }
@@ -66,9 +66,9 @@ async function consentWrites(db:D1Database,kind:string,record:string,parent:stri
   const previous = await all(db,'SELECT audience FROM consents WHERE kind=? AND record_id=? AND granted=1',kind,record);
   const active = new Set(linked.map(x=>x.id));
   must(s.associations.every(x=>active.has(x)||previous.some(p=>p.audience==='association:'+x)),'Association indisponible dans cet établissement.',422);
-  const selected = new Set([...s.associations.filter(x=>active.has(x)).map(x=>'association:'+x),...categories.filter(c=>s[c]),...(s.public?['public']:[]),...(kind==='outreach'&&s.stats?['stats']:[])]);
+  const selected = new Set([...s.associations.filter(x=>active.has(x)).map(x=>'association:'+x),...(kind==='case'&&s.allAssociations?['associations_all']:[]),...categories.filter(c=>s[c]),...(s.public?['public']:[]),...(kind==='outreach'&&s.stats?['stats']:[])]);
   const keys = new Set([...selected].filter(x=>x.startsWith('association:')));
-  for(const key of [...categories,'public',...(kind==='outreach'?['stats']:[]),...previous.map(x=>x.audience)]) keys.add(key);
+  for(const key of [...categories,'public',...(kind==='case'?['associations_all']:[]),...(kind==='outreach'?['stats']:[]),...previous.map(x=>x.audience)]) keys.add(key);
   return [...keys].flatMap(key=>{
     const allowed=+selected.has(key);
     return [
@@ -658,7 +658,7 @@ async function workspace(env:Env,req:Request,path:string,q:URLSearchParams,input
         : actionSchema.extend({association:uuid}));
       const publicCase=await one(db,caseQuery()+' AND r.id=?',b.request);
       const access=publicCase??(!('stance' in b)?await one(db,`SELECT r.school_id FROM requests r JOIN schools e ON e.id=r.school_id
-        WHERE r.id=? AND ${sharedWhere('case','association')} AND ${granted('case','r.id','?')}
+        WHERE r.id=? AND ${sharedWhere('case','association')} AND (${granted('case','r.id','?')} OR ${granted('case','r.id',"'associations_all'")})
         AND EXISTS(SELECT 1 FROM versions x WHERE x.kind='case' AND x.record_id=r.id AND x.audience='shared' AND x.validated_at IS NOT NULL AND x.withdrawn_at IS NULL)`,
         b.request,account,now(),'association:'+b.association):null);
       const r=lookup(access);

@@ -4,7 +4,7 @@
 |---|---|---|
 | Visiteur | Annuaire, versions publiques validées, positions approuvées, KPI de données validées et consenties | Déposer, demander un soutien à vérifier, signaler un contenu |
 | Parent vérifié | Ses dossiers, coordonnées d’échanges, versions à relire et soutiens | Déposer, compléter, autoriser ou retirer les partages, approuver sa version publique, tenir son journal et exprimer ou retirer son soutien |
-| Association | Public et version expurgée vérifiée, si mandat actif et accord pour l’association | Proposer une position et une action pour une doléance publique de son établissement |
+| Association | Public et version expurgée validée, avec mandat actif et accord du parent. Un accord à toutes les APE ouvre la lecture d’une doléance aux représentants habilités quel que soit leur établissement. Les accords individuels existants et les démarches gardent leur périmètre local. | Proposer une position et une action pour une doléance publique de son établissement |
 | Journaliste, élu, fonctionnaire | Public et version expurgée vérifiée, si qualité vérifiée, habilitation active, périmètre et consentement à la catégorie correspondants | Gérer sa session et son mot de passe |
 | Administration | Originaux, échanges, versions, consentements et audit | Vérifier, modérer, publier sous condition, administrer la configuration et les accès |
 

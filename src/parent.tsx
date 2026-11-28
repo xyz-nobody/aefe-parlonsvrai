@@ -17,10 +17,13 @@ export function Deposit({support=false}:{support?:boolean}) {
     ? <Page title={support?'Soutenir une doléance':'Déposer une doléance'}><WhatsAppSignIn/></Page>
     : <DepositForm parent={a?.role==='parent'} verified={!!a?.verified} whatsapp={!!a?.whatsapp} support={support}/>}</Load>;
 }
+function defaultComplaintConsent() {
+  return {...emptyConsent(),allAssociations:true,press:true,elected:true,official:true,public:true};
+}
 function DepositForm({parent,verified,whatsapp,support}:{parent:boolean;verified:boolean;whatsapp:boolean;support:boolean}) {
   const [step,setStep]=useState(0),[values,setValues]=useState<Row>({}),[school,setSchool]=useState('');
   const [relationship,setRelationship]=useState('');
-  const [consent,setConsent]=useState(emptyConsent),[proof,setProof]=useState(''),[attempt,retry]=useState(0);
+  const [consent,setConsent]=useState(defaultComplaintConsent),[proof,setProof]=useState(''),[attempt,retry]=useState(0);
   const [key]=useState(()=>crypto.randomUUID()),[result,done]=useState('');
   const request=new URLSearchParams(location.search).get('dossier');
   const m=useMutation();
@@ -42,16 +45,16 @@ function DepositForm({parent,verified,whatsapp,support}:{parent:boolean;verified
   return <Page title={title} intro={support?'Un soutien vérifié par parent et par doléance. Le soutien est ouvert aux familles du réseau.':'Sans inscription, sans email et sans mot de passe. Vous décidez qui peut voir une version préparée.'}>
     <form className="card form" onSubmit={submit}>
     <p className="eyebrow">ÉTAPE {step+1} SUR {support?2:4}</p>
-    {<fieldset className="step-fields" hidden={step!==0} disabled={step!==0}><h2>{verified&&support?'Votre soutien':'Votre établissement'}</h2>{!(verified&&support)&&<SchoolPicker value={school} change={s=>{setSchool(s);setConsent(emptyConsent());}}/>}{(!support||!parent)&&<NameFields values={values}/>}{!parent&&<ContactFields values={values}/>}{(!support||!parent)&&<Field label="Votre lien avec l’établissement"><Select name="relationship" required placeholder="Choisir" options={Object.fromEntries(schoolRelationships.map(label=>[label,label]))} value={relationship} onChange={setRelationship}/></Field>}
+    {<fieldset className="step-fields" hidden={step!==0} disabled={step!==0}><h2>{verified&&support?'Votre soutien':'Votre établissement'}</h2>{!(verified&&support)&&<SchoolPicker value={school} change={setSchool}/>}{(!support||!parent)&&<NameFields values={values}/>}{!parent&&<ContactFields values={values}/>}{(!support||!parent)&&<Field label="Votre lien avec l’établissement"><Select name="relationship" required placeholder="Choisir" options={Object.fromEntries(schoolRelationships.map(label=>[label,label]))} value={relationship} onChange={setRelationship}/></Field>}
       {!support&&relationship===parentRelationship&&<>
         <p className="muted">Informations facultatives, réservées à votre dossier privé et à l’équipe habilitée.</p>
         <div className="grid two"><Field label="Prénom de l’enfant"><input name="studentFirst" maxLength={80} defaultValue={values.studentFirst}/></Field><Field label="Nom de l’enfant"><input name="studentLast" maxLength={80} defaultValue={values.studentLast}/></Field></div>
         <Field label="Classe de l’enfant"><input name="studentClass" maxLength={60} defaultValue={values.studentClass}/></Field>
       </>}{support&&!whatsapp&&<label className="check"><input type="checkbox" name="abbreviated" defaultChecked={values.abbreviated==='on'}/>Autoriser l’affichage de mon identité abrégée (prénom et initiale du nom). Elle peut être reconnue dans une petite communauté.</label>}</fieldset>}
     {!support&&step===1&&<><h2>Décrire la doléance</h2><p>Évitez les noms d’enfants, les coordonnées de tiers et les informations sensibles inutiles.</p><Field label="Sujet"><input name="title" required maxLength={180} defaultValue={values.title}/></Field><Field label="Catégorie"><select name="category" required defaultValue={values.category??''}><option value="">Choisir</option>{caseCategories.map(c=><option key={c}>{c}</option>)}</select></Field><Field label="Faits, dates ou période"><textarea name="original" rows={6} required maxLength={12000} defaultValue={values.original}/></Field><Field label="Changement ou réponse souhaitée"><textarea name="desired" rows={3} required maxLength={12000} defaultValue={values.desired}/></Field></>}
-    {!support&&step===2&&<ConsentFields school={school} value={consent} change={setConsent}/>}
-    {step===(support?1:3)&&<><h2>Vérifier avant l’envoi</h2>{!support&&<><p><strong>{values.title}</strong> · {values.category}</p><p>{relationship}</p>{parent&&<p>Contact privé · {values.first} {values.last}</p>}{[values.studentFirst,values.studentLast,values.studentClass].some(Boolean)&&<p>Informations privées sur l’enfant · {[values.studentFirst,values.studentLast].filter(Boolean).join(' ')} {values.studentClass&&' · '+values.studentClass}</p>}<p className="preline">{values.original}</p><p className="preline">{values.desired}</p><p>{consent.associations.length} association(s) sélectionnée(s){consent.press?' · journalistes':''}{consent.elected?' · élus de la République':''}{consent.official?' · fonctionnaires':''}{consent.public?' · proposition de publication':''}.</p><p>Vous et l’équipe pouvez voir le dossier original. Les destinataires sélectionnés pourront voir une version expurgée après vérification. La publication exige votre approbation et la validation de l’équipe.</p></>}{!parent&&<><p>Contact privé · {values.first} {values.last} · {values.phone}</p><Challenge change={setProof} attempt={attempt}/></>}</>}
-    <div className="buttons">{step>0&&<button type="button" className="secondary" onClick={()=>setStep(step-1)}>Étape précédente</button>}<button className="primary" disabled={m.busy}>{step===(support?1:3)?(support?'Confirmer mon soutien':'Envoyer la doléance'):'Continuer'}</button></div>{m.status}</form>
+    {!support&&step===2&&<><p>Les options sont présélectionnées. Décochez celles que vous ne souhaitez pas autoriser.</p><ConsentFields school={school} value={consent} change={setConsent}/></>}
+    {step===(support?1:3)&&<><h2>Vérifier avant l’envoi</h2>{!support&&<><p><strong>{values.title}</strong> · {values.category}</p><p>{relationship}</p>{parent&&<p>Contact privé · {values.first} {values.last}</p>}{[values.studentFirst,values.studentLast,values.studentClass].some(Boolean)&&<p>Informations privées sur l’enfant · {[values.studentFirst,values.studentLast].filter(Boolean).join(' ')} {values.studentClass&&' · '+values.studentClass}</p>}<p className="preline">{values.original}</p><p className="preline">{values.desired}</p><p>{consent.allAssociations?'Toutes les associations habilitées':'Aucun partage avec les associations'}{consent.press?' · journalistes':''}{consent.elected?' · élus de la République':''}{consent.official?' · fonctionnaires':''}{consent.public?' · proposition de publication':''}.</p><p>Vous et l’équipe pouvez voir le dossier original. Les destinataires sélectionnés pourront voir une version expurgée après vérification. La publication exige votre approbation et la validation de l’équipe.</p></>}{!parent&&<><p>Contact privé · {values.first} {values.last} · {values.phone}</p><Challenge change={setProof} attempt={attempt}/></>}</>}
+    <div className="buttons">{step>0&&<button type="button" className="secondary" onClick={()=>setStep(step-1)}>Étape précédente</button>}<button className="primary" disabled={m.busy}>{step===(support?1:3)?(support?'Confirmer mon soutien':'Confirmer mes choix et envoyer'):'Continuer'}</button></div>{m.status}</form>
   </Page>;
 }
 export function Access(){
@@ -92,7 +95,7 @@ function Snapshot({raw}:{raw:string}) {
 function Record({r,kind,refresh}:{r:Row;kind:string;refresh:()=>void}){
   const cfg=useConfig();
   const selected=new Set(r.consents.map((x:Row)=>x.audience));
-  const [consent,change]=useState(()=>({...emptyConsent(),associations:[...selected].filter((s):s is string=>typeof s==='string'&&s.startsWith('association:')).map(s=>s.slice(12)),press:selected.has('press'),elected:selected.has('elected'),official:selected.has('official'),public:selected.has('public'),stats:selected.has('stats')}));
+  const [consent,change]=useState(()=>({...emptyConsent(),associations:[...selected].filter((s):s is string=>typeof s==='string'&&s.startsWith('association:')).map(s=>s.slice(12)),allAssociations:selected.has('associations_all'),press:selected.has('press'),elected:selected.has('elected'),official:selected.has('official'),public:selected.has('public'),stats:selected.has('stats')}));
   const m=useMutation(), endpoint='/parent/'+kind+'/'+r.id+'/';
   const send=(action:string,b:unknown)=>void m.send(endpoint+action,b,refresh);
   const latest=r.events?.find((e:Row)=>e.type==='substantive');
