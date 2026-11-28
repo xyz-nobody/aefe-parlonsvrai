@@ -1,10 +1,34 @@
 # Administration et permissions
 
+## Ouvrir l’administration
+
+1. Si aucun administrateur n’existe, suivez [Premier administrateur](../README.md#premier-administrateur). Le script initialise un identifiant, un mot de passe et un code à usage unique via une application TOTP.
+2. Ouvrez `/connexion` et dépliez **Connexion administrateur**. Saisissez l’identifiant, le mot de passe et le code TOTP en cours. En production, la connexion administrateur utilise également Turnstile.
+3. Cliquez sur **Ouvrir mon espace** pour accéder à `/administration`.
+
+## Créer un accès professionnel
+
+Dans **Opérations → Créer un compte individuel**, choisissez **Représentant d’association** ou **Observateur** et conservez l’identifiant du compte affiché après création.
+
+- **Représentant d’association**. Créez ou sélectionnez l’association, activez son **Rattachement association – établissement**, puis ajoutez un **Mandat d’association** au compte pour cet établissement. Répétez le mandat pour chaque établissement concerné.
+- **Observateur**. Utilisez **Habilitation observateur** pour consigner la vérification et préciser la catégorie, les périmètres et l’échéance éventuelle. Saisissez un périmètre par ligne, par exemple `country:Maroc` ou `school:<identifiant de l’établissement>`.
+- **Connexion du titulaire**. Utilisez **Autoriser ou retirer un numéro WhatsApp** avec l’identifiant du compte et le numéro confirmé en privé. Le titulaire ouvre ensuite `/connexion` et choisit **Se connecter avec WhatsApp** pour accéder à `/espace`.
+
+Pour un parent, le dépôt et le suivi passent par la connexion WhatsApp de la plateforme. L’équipe vérifie ensuite la qualité et le lien déclarés.
+
+## Mettre une doléance en ligne
+
+L’équipe prépare une version expurgée destinée au public. Le parent l’approuve depuis son suivi. Après vérification du dossier, l’administration peut publier la version approuvée. Si le parent a aussi autorisé le partage avec l’association, un représentant muni d’un mandat actif pour cet établissement peut relire la version dans **Versions à relire et à publier**, puis choisir **Valider et publier**. Le nom de l’association apparaît alors sur la fiche publique et dans la liste des doléances.
+
+Depuis la fiche dans l’espace professionnel, le bouton **Soutenir au nom de…** rend publique la position de l’association mandatée. La validation de la publication et le soutien sont deux décisions distinctes. Les propositions avec commentaire continuent à passer par la modération.
+
+## Matrice des permissions
+
 | Acteur | Lecture | Écriture |
 |---|---|---|
 | Visiteur | Annuaire, versions publiques validées, positions approuvées, KPI de données validées et consenties | Déposer, demander un soutien à vérifier, signaler un contenu |
 | Parent vérifié | Ses dossiers, coordonnées d’échanges, versions à relire et soutiens | Déposer, compléter, autoriser ou retirer les partages, approuver sa version publique, tenir son journal et exprimer ou retirer son soutien |
-| Association | Public et version expurgée validée, avec mandat actif et accord du parent. Un accord à toutes les APE ouvre la lecture d’une doléance aux représentants habilités quel que soit leur établissement. Les accords individuels existants et les démarches gardent leur périmètre local. | Proposer une position et une action pour une doléance publique de son établissement |
+| Association | Public et version expurgée validée, avec mandat actif et accord du parent. Un accord à toutes les APE ouvre la lecture d’une doléance aux représentants habilités quel que soit leur établissement. Les accords individuels existants et les démarches gardent leur périmètre local. | Valider et publier une version approuvée sous mandat et consentement, soutenir une doléance publique, proposer des positions et actions |
 | Journaliste, élu, fonctionnaire | Public et version expurgée vérifiée, si qualité vérifiée, habilitation active, périmètre et consentement à la catégorie correspondants | Gérer sa session et son mot de passe |
 | Administration | Originaux, échanges, versions, consentements et audit | Vérifier, modérer, publier sous condition, administrer la configuration et les accès |
 

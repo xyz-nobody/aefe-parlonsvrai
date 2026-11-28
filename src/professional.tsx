@@ -29,7 +29,18 @@ function Workspace({role}:{role:string}){
   const m=useMutation();
   return <><div className="buttons"><Logout/></div>{role==='observer'&&<p>Lecture seule. Toute mise en relation avec un parent passe par l’équipe.</p>}
     <Load state={data}>{(d:Row)=><>{[['case','Doléances partagées'],['outreach','Démarches partagées']].map(([key,label])=><section key={key}><h2>{label}</h2>{d[key].length?d[key].map((r:Row)=><details className="record" key={r.id}><summary>{r.title} · {r.school}</summary><p>{r.country} · {r.city}</p><p className="preline">{r.body}</p><p className="preline">{r.details}</p><p>Version contrôlée le {dateLabel(r.validated_at)}</p>{role==='association'&&key==='case'&&<ActionProposal r={r} mandates={d.mandates}/>}</details>):<p className="empty">Aucun dossier partagé dans votre périmètre.</p>}</section>)}
-    {role==='association'&&<><h2>Mandats actifs</h2>{d.mandates.map((r:Row)=><p key={r.association_id+r.school_id}>{r.association} · {r.school}</p>)}<h2>Doléances publiques de vos établissements</h2>{d.public.map((r:Row)=><details className="record" key={r.id}><summary>{r.title} · {r.school}</summary><p><a href={'/doleances/'+r.id}>Lire la fiche publique</a> · {follow[r.followup]}</p>
+    {role==='association'&&<><h2>Versions à relire et à publier</h2>
+    {d.publicationCandidates.length?d.publicationCandidates.map((v:Row)=><details className="record" key={v.id+v.association_id}>
+      <summary>{v.title} · {v.school} · {v.association}</summary>
+      <p>Version approuvée par le parent. Vérifiez que le texte ne révèle aucune donnée privée avant de le publier au nom de {v.association}.</p>
+      <p className="preline">{v.body}</p>{v.details&&<p className="preline">{v.details}</p>}
+      <form className="form" onSubmit={e=>{e.preventDefault();void m.send('/workspace/publish',{version:v.id,association:v.association_id},data.refresh);}}>
+        <label className="check"><input type="checkbox" required/>J’ai relu la version destinée au public.</label>
+        <button type="submit" className="primary" disabled={m.busy}>Valider et publier au nom de {v.association}</button>
+      </form>
+    </details>):<p>Aucune version approuvée à publier dans vos établissements.</p>}
+    {m.status}<h2>Mandats actifs</h2>{d.mandates.map((r:Row)=><p key={r.association_id+r.school_id}>{r.association} · {r.school}</p>)}<h2>Doléances publiques de vos établissements</h2>{d.public.map((r:Row)=><details className="record" key={r.id}><summary>{r.title} · {r.school}</summary><p><a href={'/doleances/'+r.id}>Lire la fiche publique</a> · {follow[r.followup]}</p>
+    <div className="buttons">{d.mandates.filter((a:Row)=>a.school_id===r.school_id).map((a:Row)=><button key={a.association_id} type="button" className="secondary" disabled={m.busy||r.positions?.some((p:Row)=>p.id===a.association_id&&p.stance==='supports')} onClick={()=>void m.send('/workspace/support',{request:r.id,association:a.association_id},data.refresh)}>Soutenir au nom de {a.association}</button>)}</div>
     <form className="form" onSubmit={e=>void m.send('/workspace/position',{...formData(e),request:r.id})}><Field label="Association représentée"><Select name="association" options={Object.fromEntries(d.mandates.filter((x:Row)=>x.school_id===r.school_id).map((x:Row)=>[x.association_id,x.association]))}/></Field><Field label="Position"><Select name="stance" options={{supports:'Soutient',neutral:'Ne se prononce pas'}}/></Field><Field label="Commentaire public proposé"><textarea name="comment"/></Field><button className="secondary" disabled={m.busy}>Proposer la position</button></form>
     <ActionProposal r={r} mandates={d.mandates}/>
     {m.status}</details>)}

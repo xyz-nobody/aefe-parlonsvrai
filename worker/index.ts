@@ -111,7 +111,7 @@ async function startSession(env:Env,parent:string|null,account:string|null,age:n
   return json({ok:true},200,{'Set-Cookie':cookie(env,secret,age)});
 }
 function caseQuery() {
-  return `SELECT r.id,v.title,v.body,v.details,r.category,r.followup,MAX(v.validated_at,COALESCE((SELECT MAX(a.validated_at) FROM actions a WHERE a.request_id=r.id),v.validated_at),COALESCE(r.followup_at,v.validated_at)) updated_at,v.validated_at published_at,
+  return `SELECT r.id,v.title,v.body,v.details,r.category,r.followup,MAX(v.validated_at,COALESCE((SELECT MAX(a.validated_at) FROM actions a WHERE a.request_id=r.id),v.validated_at),COALESCE(r.followup_at,v.validated_at)) updated_at,v.validated_at published_at,v.publication_association_name,
     e.name school,e.id school_id,e.country,e.city,e.campus,e.status,e.source,e.status_source,
     (SELECT COUNT(*) FROM supports s JOIN parents p ON p.id=s.parent_id WHERE s.request_id=r.id AND s.active=1 AND p.active=1 AND p.verified_at IS NOT NULL) supports,
     (SELECT COUNT(*) FROM positions p JOIN association_schools a ON a.association_id=p.association_id AND a.school_id=r.school_id JOIN parent_associations pa ON pa.id=p.association_id WHERE p.request_id=r.id AND p.stance='supports' AND a.active=1 AND pa.active=1) association_supports
@@ -624,6 +624,63 @@ async function parentRoutes(env:Env,req:Request,path:string,input:Input,parent:s
 }
 
 const actionSchema=z.object({request:uuid,type:clean(70),organization:clean(180),date,deadline:date.nullish(),state:clean(70),source:url.nullish(),body:text});
+function associationPublicationCandidates() {
+  return `SELECT v.id,r.id request,v.title,v.body,v.details,e.name school,p.id association_id,p.name association
+    FROM versions v JOIN requests r ON r.id=v.record_id JOIN schools e ON e.id=r.school_id
+    JOIN mandates m ON m.school_id=r.school_id JOIN accounts account ON account.id=m.account_id
+    JOIN association_schools link ON link.association_id=m.association_id AND link.school_id=m.school_id
+    JOIN parent_associations p ON p.id=m.association_id
+    WHERE m.account_id=? AND (m.expires IS NULL OR m.expires>?) AND m.active=1 AND link.active=1 AND p.active=1
+      AND account.role='association' AND account.active=1 AND account.temporary=0
+      AND v.kind='case' AND v.audience='public' AND v.approved_at IS NOT NULL AND v.validated_at IS NULL
+      AND v.withdrawn_at IS NULL AND r.verification='verified'
+      AND ${granted('case','r.id',"'public'")}
+      AND (${granted('case','r.id',"'associations_all'")} OR ${granted('case','r.id',"'association:'||p.id")})
+      AND v.id=(SELECT newest.id FROM versions newest WHERE newest.kind='case' AND newest.record_id=r.id
+        AND newest.audience='public' AND newest.withdrawn_at IS NULL ORDER BY newest.rowid DESC LIMIT 1)`;
+}
+function checkPublicationText(v:Row) {
+  must(!/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test([v.title,v.body,v.details,v.snapshot].join(' ')) &&
+    !/\+\d[\d .()-]{7,}\d/.test([v.title,v.body,v.details,v.snapshot].join(' ')),
+  'Retirez les coordonnées avant diffusion.',422);
+}
+async function publishAsAssociation(db:D1Database,input:Input,account:string) {
+  const b=await input(z.object({version:uuid,association:uuid}));
+  const candidates=associationPublicationCandidates();
+  const v=lookup(await one(db,candidates+' AND v.id=? AND p.id=?',account,now(),b.version,b.association));
+  checkPublicationText(v);
+  const [updated]=await db.batch([
+    put(db,`UPDATE versions SET validated_at=CURRENT_TIMESTAMP,publication_association_id=?,publication_association_name=(
+      SELECT name FROM parent_associations WHERE id=?
+    ) WHERE id=? AND EXISTS(SELECT 1 FROM (${candidates}) eligible WHERE eligible.id=versions.id AND eligible.association_id=?)`,
+    b.association,b.association,b.version,account,now(),b.association),
+    put(db,`INSERT INTO audit(actor,action,target) SELECT ?,'association_publication',? WHERE changes()=1`,account,b.version),
+    put(db,"UPDATE requests SET publication='published' WHERE id=? AND changes()=1",v.request)
+  ]);
+  must(updated.meta.changes===1,'La version ou votre habilitation a changé.',409);
+  return json({ok:true,reference:v.request});
+}
+async function supportAsAssociation(db:D1Database,input:Input,account:string) {
+  const b=await input(z.object({request:uuid,association:uuid}));
+  const eligible=`SELECT r.id,m.association_id,m.account_id,'supports' FROM requests r
+    JOIN mandates m ON m.school_id=r.school_id JOIN accounts account ON account.id=m.account_id
+    JOIN parent_associations p ON p.id=m.association_id
+    JOIN association_schools a ON a.association_id=m.association_id AND a.school_id=m.school_id
+    WHERE r.id=? AND m.association_id=? AND m.account_id=? AND (m.expires IS NULL OR m.expires>?)
+      AND m.active=1 AND a.active=1 AND p.active=1 AND account.role='association' AND account.active=1 AND account.temporary=0
+      AND ${publicWhere('case')} AND EXISTS(SELECT 1 FROM versions v WHERE ${publicVersion('case')})`;
+  const args=[b.request,b.association,account,now()];
+  must(await one(db,eligible,...args));
+  await db.batch([
+    put(db,`INSERT INTO positions(request_id,association_id,account_id,stance) ${eligible}
+      ON CONFLICT(request_id,association_id) DO UPDATE SET account_id=excluded.account_id,stance=excluded.stance,comment=NULL,changed_at=CURRENT_TIMESTAMP
+      WHERE positions.stance<>'supports'`,...args),
+    put(db,`INSERT INTO position_history(request_id,association_id,account_id,stance)
+      SELECT ?,?,?,'supports' WHERE changes()=1`,b.request,b.association,account),
+    put(db,`INSERT INTO audit(actor,action,target) SELECT ?,'association_support',? WHERE changes()=1`,account,b.request)
+  ]);
+  return json({ok:true});
+}
 async function workspace(env:Env,req:Request,path:string,q:URLSearchParams,input:Input,actor:NonNullable<Actor>,account:string) {
   const db=env.DB;
   if(req.method==='GET') {
@@ -635,6 +692,7 @@ async function workspace(env:Env,req:Request,path:string,q:URLSearchParams,input
           SELECT x.id FROM versions x WHERE x.kind='${kind}' AND x.record_id=r.id AND x.audience='shared' AND x.validated_at IS NOT NULL AND x.withdrawn_at IS NULL ORDER BY x.rowid DESC LIMIT 1
         ) WHERE ${sharedWhere(kind,actor.role)} ${kind==='outreach'?' AND v.revision=r.revision':''} ORDER BY v.validated_at DESC LIMIT 150`,account,now());
       if(actor.role==='association') {
+        results.publicationCandidates=await all(db,associationPublicationCandidates()+' ORDER BY v.rowid DESC LIMIT 100',account,now());
         results.mandates=await all(db,`SELECT m.association_id,m.school_id,p.name association,e.name school FROM mandates m JOIN association_schools a ON a.association_id=m.association_id AND a.school_id=m.school_id JOIN parent_associations p ON p.id=m.association_id JOIN schools e ON e.id=m.school_id WHERE m.account_id=? AND m.active=1 AND a.active=1 AND p.active=1 AND (m.expires IS NULL OR m.expires>?)`,account,now());
         results.public=[];
         results.positions=await all(db,`SELECT p.request_id,p.association_id,p.stance,p.comment,p.changed_at FROM positions p JOIN requests r ON r.id=p.request_id
@@ -646,12 +704,15 @@ async function workspace(env:Env,req:Request,path:string,q:URLSearchParams,input
               JOIN parent_associations p ON p.id=m.association_id WHERE m.account_id=x.account_id AND m.school_id=r.school_id AND m.active=1 AND a.active=1 AND p.active=1 AND (m.expires IS NULL OR m.expires>?)))
               OR (${sharedWhere('case','association')}))) ORDER BY x.date DESC LIMIT 100`,account,now(),account,now());
         for(const school of new Set(results.mandates.map(m=>m.school_id))) results.public.push(...await all(db,caseQuery()+' AND r.school_id=? ORDER BY updated_at DESC LIMIT 40',school));
+        for(const item of results.public) item.positions=await casePositions(db,item.id,item.school_id);
       }
       return json(results);
     }
   }
   if(req.method==='POST') {
     must(actor.role==='association');
+    if(path==='/api/workspace/publish') return publishAsAssociation(db,input,account);
+    if(path==='/api/workspace/support') return supportAsAssociation(db,input,account);
     if(path==='/api/workspace/position'||path==='/api/workspace/action') {
       const b=await input(path.endsWith('/position')
         ? z.object({request:uuid,association:uuid,stance:z.enum(['supports','neutral']),comment:optional(1500)})
@@ -899,13 +960,13 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
     const b=await input(z.object({id:uuid}));
     const v=lookup(await one(db,'SELECT * FROM versions WHERE id=? AND withdrawn_at IS NULL AND validated_at IS NULL',b.id));
     must(kinds.includes(v.kind));
-    must(!/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test([v.title,v.body,v.details,v.snapshot].join(' ')) && !/\+\d[\d .()-]{7,}\d/.test([v.title,v.body,v.details,v.snapshot].join(' ')),'Retirez les coordonnées avant diffusion.',422);
+    checkPublicationText(v);
     const table=tableFor(v.kind);
     const r=lookup(await one(db,`SELECT * FROM ${table} WHERE id=? AND verification='verified'`,v.record_id));
     must(v.kind!=='outreach'||v.revision===r.revision,'Préparez une version à partir de la dernière actualisation.',409);
     if(v.audience==='public') {
       const [updated]=await commit(v.id,
-        put(db,`UPDATE versions SET validated_at=CURRENT_TIMESTAMP WHERE id=? AND approved_at IS NOT NULL AND withdrawn_at IS NULL AND EXISTS(SELECT 1 FROM ${table} current WHERE current.id=versions.record_id AND current.verification='verified' ${v.kind==='outreach'?'AND current.revision=versions.revision':''}) AND ${granted(v.kind,'versions.record_id',"'public'")}`,v.id),
+        put(db,`UPDATE versions SET validated_at=CURRENT_TIMESTAMP WHERE id=? AND approved_at IS NOT NULL AND validated_at IS NULL AND withdrawn_at IS NULL AND EXISTS(SELECT 1 FROM ${table} current WHERE current.id=versions.record_id AND current.verification='verified' ${v.kind==='outreach'?'AND current.revision=versions.revision':''}) AND ${granted(v.kind,'versions.record_id',"'public'")}`,v.id),
         put(db,`UPDATE ${table} SET publication='published' WHERE id=? AND EXISTS(SELECT 1 FROM versions WHERE id=? AND validated_at IS NOT NULL AND withdrawn_at IS NULL)`,r.id,v.id));
       must(updated.meta.changes===1,'Approbation du parent et consentement nécessaires.',409);
     } else await commit(v.id,put(db,'UPDATE versions SET validated_at=CURRENT_TIMESTAMP WHERE id=?',v.id));

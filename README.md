@@ -28,6 +28,8 @@ Générez trois secrets différents avec la commande Node. Renseignez `CONTACT_K
 3. Utilisez `/connexion` avec mot de passe et TOTP, puis `/administration`. Attendez le code TOTP suivant si le code actuel a été utilisé pour une autre connexion.
 4. Retirez `BOOTSTRAP_TOKEN` du Worker et du terminal. D1 interdit la création répétée d’un premier administrateur même si le secret demeure. Pour une perte simultanée des facteurs administrateur, prévoyez un canal de récupération Cloudflare sous contrôle de l’éditeur avec accès D1 séparé.
 
+Consultez le [guide administrateur](docs/administration.md#ouvrir-ladministration) pour ouvrir le tableau de bord, créer les comptes des associations et des observateurs et gérer les publications.
+
 ### Vérification
 
 ```sh
