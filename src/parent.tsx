@@ -10,51 +10,49 @@ function NameFields({values}:{values:Row}) {
   </div>;
 }
 function ContactFields({values}:{values:Row}) {return <><Field label="Numéro WhatsApp au format international"><input name="phone" defaultValue={values.phone} type="tel" autoComplete="tel" placeholder="+33 …" required/></Field><label className="check"><input type="checkbox" name="contact" defaultChecked={values.contact==='on'} required/>J’accepte que l’équipe me contacte en privé pour vérifier ma demande.</label></>;}
-export function Deposit({support=false}:{support?:boolean}) {
+export function Deposit() {
   const session=useData('/session');
   const config=useConfig();
   return <Load state={session}>{a=>config.requireWhatsapp!==false&&!a?.whatsapp
-    ? <Page title={support?'Soutenir une doléance':'Déposer une doléance'}><WhatsAppSignIn/></Page>
-    : <DepositForm parent={a?.role==='parent'} verified={!!a?.verified} whatsapp={!!a?.whatsapp} support={support}/>}</Load>;
+    ? <Page title="Déposer une doléance"><WhatsAppSignIn/></Page>
+    : <DepositForm parent={a?.role==='parent'}/>}</Load>;
 }
 function defaultComplaintConsent() {
   return {...emptyConsent(),allAssociations:true,press:true,elected:true,official:true,public:true};
 }
-function DepositForm({parent,verified,whatsapp,support}:{parent:boolean;verified:boolean;whatsapp:boolean;support:boolean}) {
+function DepositForm({parent}:{parent:boolean}) {
   const [step,setStep]=useState(0),[values,setValues]=useState<Row>({}),[school,setSchool]=useState('');
   const [relationship,setRelationship]=useState('');
   const [consent,setConsent]=useState(defaultComplaintConsent),[proof,setProof]=useState(''),[attempt,retry]=useState(0);
   const [key]=useState(()=>crypto.randomUUID()),[result,done]=useState('');
-  const request=new URLSearchParams(location.search).get('dossier');
   const m=useMutation();
   async function submit(e:FormEvent<HTMLFormElement>) {
-    const next:Row={...values,...(step===0&&support?{abbreviated:''}:{}),...formData(e)};
+    const next:Row={...values,...formData(e)};
     if(relationship!==parentRelationship) {
       delete next.studentFirst; delete next.studentLast; delete next.studentClass;
     }
     setValues(next);
-    if(step<(support?1:3)){setStep(step+1);return;}
+    if(step<3){setStep(step+1);return;}
     const {first,last,phone:contactPhone,contact:contactConsent,studentFirst,studentLast,studentClass,...fields}=next;
     const contact=parent?undefined:{first,last,phone:contactPhone,relationship:next.relationship,contact:contactConsent==='on'};
-    const body=support?{request,school:school||undefined,contact,proof,key,abbreviated:next.abbreviated==='on'}:{...fields,contact,school,consent,proof,key,applicant:parent?{first,last}:undefined,student:relationship===parentRelationship?{first:studentFirst,last:studentLast,className:studentClass}:undefined};
-    await m.send(support?'/support':'/submit',body,r=>done(r.reference));
+    const body={...fields,contact,school,consent,proof,key,applicant:parent?{first,last}:undefined,student:relationship===parentRelationship?{first:studentFirst,last:studentLast,className:studentClass}:undefined};
+    await m.send('/submit',body,r=>done(r.reference));
     retry(n=>n+1);
   }
-  const title=support?'Je soutiens cette demande':'Déposer une doléance';
-  if(result)return <Page title={support?'Soutien enregistré':'Doléance reçue'}><div className="card"><p>Votre référence est <strong>{result}</strong>.</p><p>{parent?(support&&!verified?'Le soutien sera comptabilisé après vérification de votre lien avec le réseau.':'Retrouvez vos informations depuis le suivi personnel.'):'L’équipe vous contactera en privé sur WhatsApp pour confirmer votre dépôt et vérifier votre lien avec l’établissement.'}</p>{!parent&&<WhatsApp button/>}<p><a href={parent?'/suivi':'/'}> {parent?'Mon suivi':'Retour à l’accueil'}</a></p></div></Page>;
-  return <Page title={title} intro={support?'Un soutien vérifié par parent et par doléance. Le soutien est ouvert aux familles du réseau.':'Sans inscription, sans email et sans mot de passe. Vous décidez qui peut voir une version préparée.'}>
+  if(result)return <Page title="Doléance reçue"><div className="card"><p>Votre référence est <strong>{result}</strong>.</p><p>{parent?'Retrouvez vos informations depuis le suivi personnel.':'L’équipe vous contactera en privé sur WhatsApp pour confirmer votre dépôt et vérifier votre lien avec l’établissement.'}</p>{!parent&&<WhatsApp button/>}<p><a href={parent?'/suivi':'/'}> {parent?'Mon suivi':'Retour à l’accueil'}</a></p></div></Page>;
+  return <Page title="Déposer une doléance" intro="Sans inscription, sans email et sans mot de passe. Vous décidez qui peut consulter votre doléance.">
     <form className="card form" onSubmit={submit}>
-    <p className="eyebrow">ÉTAPE {step+1} SUR {support?2:4}</p>
-    {<fieldset className="step-fields" hidden={step!==0} disabled={step!==0}><h2>{verified&&support?'Votre soutien':'Votre établissement'}</h2>{!(verified&&support)&&<SchoolPicker value={school} change={setSchool}/>}{(!support||!parent)&&<NameFields values={values}/>}{!parent&&<ContactFields values={values}/>}{(!support||!parent)&&<Field label="Votre lien avec l’établissement"><Select name="relationship" required placeholder="Choisir" options={Object.fromEntries(schoolRelationships.map(label=>[label,label]))} value={relationship} onChange={setRelationship}/></Field>}
-      {!support&&relationship===parentRelationship&&<>
+    <p className="eyebrow">ÉTAPE {step+1} SUR 4</p>
+    {<fieldset className="step-fields" hidden={step!==0} disabled={step!==0}><h2>Votre établissement</h2><SchoolPicker value={school} change={setSchool}/><NameFields values={values}/>{!parent&&<ContactFields values={values}/>}<Field label="Votre lien avec l’établissement"><Select name="relationship" required placeholder="Choisir" options={Object.fromEntries(schoolRelationships.map(label=>[label,label]))} value={relationship} onChange={setRelationship}/></Field>
+      {relationship===parentRelationship&&<>
         <p className="muted">Informations facultatives, réservées à votre dossier privé et à l’équipe habilitée.</p>
         <div className="grid two"><Field label="Prénom de l’enfant"><input name="studentFirst" maxLength={80} defaultValue={values.studentFirst}/></Field><Field label="Nom de l’enfant"><input name="studentLast" maxLength={80} defaultValue={values.studentLast}/></Field></div>
         <Field label="Classe de l’enfant (facultatif)"><select name="studentClass" defaultValue={values.studentClass??''}><option value="">Choisir une classe</option>{studentClasses.map(level=><option key={level}>{level}</option>)}</select></Field>
-      </>}{support&&!whatsapp&&<label className="check"><input type="checkbox" name="abbreviated" defaultChecked={values.abbreviated==='on'}/>Autoriser l’affichage de mon identité abrégée (prénom et initiale du nom). Elle peut être reconnue dans une petite communauté.</label>}</fieldset>}
-    {!support&&step===1&&<><h2>Décrire la doléance</h2><p>Évitez les noms d’enfants, les coordonnées de tiers et les informations sensibles inutiles.</p><Field label="Sujet"><input name="title" required maxLength={180} defaultValue={values.title}/></Field><Field label="Catégorie"><select name="category" required defaultValue={values.category??''}><option value="">Choisir</option>{caseCategories.map(c=><option key={c}>{c}</option>)}</select></Field><Field label="Faits, dates ou période"><textarea name="original" rows={6} required maxLength={12000} defaultValue={values.original}/></Field><Field label="Changement ou réponse souhaitée"><textarea name="desired" rows={3} required maxLength={12000} defaultValue={values.desired}/></Field></>}
-    {!support&&step===2&&<><p>Décochez les options de diffusion que vous ne souhaitez pas autoriser. Le partage des coordonnées et la participation des APE à la vérification demandent des accords distincts.</p><ConsentFields school={school} value={consent} change={setConsent}/></>}
-    {step===(support?1:3)&&<><h2>Vérifier avant l’envoi</h2>{!support&&<><p><strong>{values.title}</strong> · {values.category}</p><p>{relationship}</p>{parent&&<p>Contact privé · {values.first} {values.last}</p>}{[values.studentFirst,values.studentLast,values.studentClass].some(Boolean)&&<p>Informations privées sur l’enfant · {[values.studentFirst,values.studentLast].filter(Boolean).join(' ')} {values.studentClass&&' · '+values.studentClass}</p>}<p className="preline">{values.original}</p><p className="preline">{values.desired}</p><p>{consent.allAssociations?'Toutes les associations habilitées':'Aucun partage avec les associations'}{consent.press?' · journalistes':''}{consent.elected?' · élus de la République':''}{consent.official?' · fonctionnaires':''}{consent.public?' · proposition de publication':''}.</p>{(consent.sharePhone||consent.shareIdentity)&&<p>Coordonnées accessibles aux destinataires privés autorisés · {[consent.shareIdentity&&'prénom et nom',consent.sharePhone&&'numéro WhatsApp'].filter(Boolean).join(', ')}.</p>}{consent.associationReview&&<p>Participation des APE habilitées à la vérification autorisée.</p>}<p>Vous et l’équipe pouvez voir le dossier original. {consent.shareOriginal?'Les destinataires privés sélectionnés pourront lire votre texte tel que vous l’avez rédigé, après contrôle.':'Votre texte reste privé tant que vous n’autorisez pas sa lecture.'} La publication exige votre approbation et la validation de l’équipe.</p></>}{!parent&&<><p>Contact privé · {values.first} {values.last} · {values.phone}</p><Challenge change={setProof} attempt={attempt}/></>}</>}
-    <div className="buttons">{step>0&&<button type="button" className="secondary" onClick={()=>setStep(step-1)}>Étape précédente</button>}<button className="primary" disabled={m.busy}>{step===(support?1:3)?(support?'Confirmer mon soutien':'Confirmer mes choix et envoyer'):'Continuer'}</button></div>{m.status}</form>
+      </>}</fieldset>}
+    {step===1&&<><h2>Décrire la doléance</h2><p>Évitez les noms d’enfants, les coordonnées de tiers et les informations sensibles inutiles.</p><Field label="Sujet"><input name="title" required maxLength={180} defaultValue={values.title}/></Field><Field label="Catégorie"><select name="category" required defaultValue={values.category??''}><option value="">Choisir</option>{caseCategories.map(c=><option key={c}>{c}</option>)}</select></Field><Field label="Faits, dates ou période"><textarea name="original" rows={6} required maxLength={12000} defaultValue={values.original}/></Field><Field label="Changement ou réponse souhaitée"><textarea name="desired" rows={3} required maxLength={12000} defaultValue={values.desired}/></Field></>}
+    {step===2&&<><p>Décochez les options de diffusion que vous ne souhaitez pas autoriser. Le partage des coordonnées et la participation des APE à la vérification demandent des accords distincts.</p><ConsentFields school={school} value={consent} change={setConsent}/></>}
+    {step===3&&<><h2>Vérifier avant l’envoi</h2><p><strong>{values.title}</strong> · {values.category}</p><p>{relationship}</p>{parent&&<p>Contact privé · {values.first} {values.last}</p>}{[values.studentFirst,values.studentLast,values.studentClass].some(Boolean)&&<p>Informations privées sur l’enfant · {[values.studentFirst,values.studentLast].filter(Boolean).join(' ')} {values.studentClass&&' · '+values.studentClass}</p>}<p className="preline">{values.original}</p><p className="preline">{values.desired}</p><p>{consent.allAssociations?'Toutes les associations habilitées':'Aucun partage avec les associations'}{consent.press?' · journalistes':''}{consent.elected?' · élus de la République':''}{consent.official?' · fonctionnaires':''}{consent.public?' · proposition de publication':''}.</p>{(consent.sharePhone||consent.shareIdentity)&&<p>Coordonnées accessibles aux destinataires privés autorisés · {[consent.shareIdentity&&'prénom et nom',consent.sharePhone&&'numéro WhatsApp'].filter(Boolean).join(', ')}.</p>}{consent.associationReview&&<p>Participation des APE habilitées à la vérification autorisée.</p>}<p>Vous et l’équipe pouvez voir le dossier original. {consent.shareOriginal?'Les destinataires privés sélectionnés pourront lire votre texte tel que vous l’avez rédigé, après contrôle.':'Votre texte reste privé tant que vous n’autorisez pas sa lecture.'} La publication exige votre approbation et la validation de l’équipe.</p>{!parent&&<><p>Contact privé · {values.first} {values.last} · {values.phone}</p><Challenge change={setProof} attempt={attempt}/></>}</>}
+    <div className="buttons">{step>0&&<button type="button" className="secondary" onClick={()=>setStep(step-1)}>Étape précédente</button>}<button className="primary" disabled={m.busy}>{step===3?'Confirmer mes choix et envoyer':'Continuer'}</button></div>{m.status}</form>
   </Page>;
 }
 export function Access(){

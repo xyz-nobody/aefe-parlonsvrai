@@ -184,6 +184,34 @@ test('Un soutien WhatsApp reste en attente et peut être retiré avant comptabil
   assert.equal((await request('/parent/dashboard',undefined,session)).json.pendingSupports.length,0);
 });
 
+test('Le clic puis la confirmation WhatsApp enregistrent un seul soutien sans vérification du lien scolaire',async()=>{
+  const owner=randomUUID(), record=randomUUID();
+  await run("INSERT INTO parents(id,phone_index,contact) VALUES(?,'support-case-owner','unused')",owner);
+  await run("INSERT INTO requests(id,parent_id,school_id,category,title,original,desired,relationship,verification,publication) VALUES(?,?,?,'Autre','Titre privé','original','demande','Parent','verified','published')",record,owner,school);
+  await run("INSERT INTO consents(kind,record_id,audience,granted) VALUES('case',?,'public',1)",record);
+  await run("INSERT INTO versions(id,kind,record_id,audience,title,body,author,approved_at,validated_at) VALUES(?,'case',?,'public','Doléance soutenue','Texte public',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",randomUUID(),record,admin);
+  const endpoint='/cases/'+record+'/support';
+  assert.equal((await request(endpoint,{})).status,401);
+  assert.equal((await request('/auth/whatsapp/start',{supportRequest:randomUUID()})).status,404);
+  const attempt=await request('/auth/whatsapp/start',{supportRequest:record});
+  assert.equal(attempt.status,200);
+  assert.equal((await request('/cases/'+record)).json.supports,0);
+  const completed=await finish(attempt);
+  assert.equal(completed.headers.get('Location'),'/soutenir?dossier='+record);
+  const browserSession=cookie(completed,'__Host-aefe');
+  assert.ok(browserSession);
+  assert.deepEqual((await request(endpoint,undefined,browserSession)).json,{supported:true});
+  await finish(attempt);
+  const repeated=await Promise.all([1,2].map(()=>request(endpoint,{},browserSession)));
+  assert.ok(repeated.every(result=>result.status===200));
+  const item=(await request('/cases/'+record)).json;
+  assert.equal(item.supports,1);
+  assert.equal(item.parent_supports,0);
+  assert.deepEqual(item.supporters,[]);
+  assert.equal((await request('/parent/withdraw-support',{request:record},browserSession)).status,200);
+  assert.equal((await request('/cases/'+record)).json.supports,0);
+});
+
 test('Une migration de connexion absente renvoie une référence de schéma',async()=>{
   await run('ALTER TABLE whatsapp_hosted_signins RENAME TO whatsapp_hosted_signins_test');
   try {

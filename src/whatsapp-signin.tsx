@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api,useConfig } from './common';
+import { api,useConfig,useData } from './common';
 
 function callbackMessage(reason:string|null) {
   switch(reason) {
@@ -42,4 +42,43 @@ export function WhatsAppSignIn() {
     <button type="button" className="primary" disabled={busy||!config.whatsappAuth} onClick={()=>void start()}>{busy?'Ouverture d’AuthAction…':'Se connecter avec WhatsApp'}</button>
     {message&&<p className="error" role="alert">{message}</p>}
   </div>;
+}
+
+export function QuickSupport({id,onSupported}:{id:string;onSupported?:()=>void}) {
+  const config=useConfig();
+  const session=useData('/session');
+  const status=useData<{supported:boolean}>('/cases/'+id+'/support');
+  const [busy,setBusy]=useState(false);
+  const [saved,setSaved]=useState(false);
+  const [error,setError]=useState('');
+  const params=new URLSearchParams(location.search);
+  const linked=session.data?.role==='parent'&&session.data?.whatsapp;
+  const failure=error||callbackMessage(params.get('wa_error'))||
+    (params.get('soutien')==='indisponible'?'Cette doléance n’est plus ouverte au soutien.':'');
+  async function support() {
+    setBusy(true);setError('');
+    try {
+      if(linked) {
+        await api('/cases/'+id+'/support',{});
+        setSaved(true);
+        onSupported?.();
+      } else {
+        const {authorizationUrl}=await api<{authorizationUrl:string}>('/auth/whatsapp/start',{supportRequest:id});
+        location.assign(authorizationUrl);
+        return;
+      }
+    } catch(e) {
+      setError((e as Error).message);
+    }
+    setBusy(false);
+  }
+  if(saved||status.data?.supported) return <p className="success" role="status">Soutien enregistré. Vous pouvez le retirer depuis <a href="/suivi">votre suivi</a>.</p>;
+  return <>
+    <button type="button" className="primary" disabled={busy||session.data===undefined||(!linked&&!config.whatsappAuth)} onClick={()=>void support()}>
+      {busy?'Validation en cours…':linked?'Je soutiens cette demande':'Soutenir avec WhatsApp'}
+    </button>
+    {!linked&&<p className="muted">Envoyez le message prérempli dans WhatsApp pour confirmer votre soutien. Votre numéro reste privé.</p>}
+    {session.error&&<p className="error" role="alert">{session.error}</p>}
+    {failure&&<p className="error" role="alert">{failure}</p>}
+  </>;
 }

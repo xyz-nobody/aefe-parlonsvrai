@@ -1,7 +1,7 @@
 import { Associations, Thanks } from './associations';
 import { createRoot } from 'react-dom/client';
 import { Config,Page,WhatsApp,useData } from './common';
-import { CaseDetail,Cases,Correction,Directory,Editorial,Home,Outreach } from './public';
+import { CaseDetail,Cases,Correction,Directory,Editorial,Home,Outreach,SupportPage } from './public';
 import { Access,Deposit,Follow } from './parent';
 import { Administration,Professional,SignIn } from './professional';
 import './style.css';
@@ -13,7 +13,8 @@ function App(){
   const parts=path.split('/');
   const render=()=>{
     if(path==='/')return <Home/>;
-    if(path==='/deposer'||path==='/soutenir')return <Deposit support={path==='/soutenir'}/>;
+    if(path==='/deposer')return <Deposit/>;
+    if(path==='/soutenir')return <SupportPage/>;
     if(path==='/doleances')return <Cases/>;
     if(parts[1]==='doleances'&&parts.length===3)return <CaseDetail id={parts[2]}/>;
     if(path==='/ape')return <Associations/>;

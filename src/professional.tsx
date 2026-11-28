@@ -98,7 +98,7 @@ function Workspace({role}:{role:string}){
   return <><div className="buttons"><Logout/></div>
     <ViewMenu value={view} change={setView} options={{cases:'Doléances',progress:'Suivi interne',outreach:'Démarches et indicateurs'}}/>
     {role==='observer'&&<p>Espace en lecture seule.</p>}
-    <Load state={data}>{(d:Row)=><>{[['case','Doléances partagées'],['outreach','Démarches partagées']].filter(([key])=>view===(key==='case'?'cases':'outreach')).map(([key,label])=><section key={key}><h2>{label}</h2>{d[key].length?d[key].map((r:Row)=><details className="record" key={r.id}><summary>{r.title} · {r.school}</summary><p>{r.country} · {r.city}</p><p className="preline">{r.body}</p><p className="preline">{r.details}</p><p>Version contrôlée le {dateLabel(r.validated_at)}</p>{key==='case'&&r.can_view_phone&&<ContactParent id={r.id}/>}{role==='association'&&key==='case'&&<ActionProposal r={r} mandates={d.mandates}/>}</details>):<p className="empty">Aucun dossier partagé dans votre périmètre.</p>}</section>)}
+    <Load state={data}>{(d:Row)=><>{[['case','Doléances partagées'],['outreach','Démarches partagées']].filter(([key])=>view===(key==='case'?'cases':'outreach')).map(([key,label])=><section key={key}><h2>{label}</h2>{d[key].length?d[key].map((r:Row)=><details className="record" key={r.id}><summary>{r.title} · {r.school}</summary><p>{r.country} · {r.city}</p><p className="preline">{r.body}</p><p className="preline">{r.details}</p><p>Version contrôlée le {dateLabel(r.validated_at)}</p>{key==='case'&&r.can_view_phone&&<ContactParent id={r.id}/>}{role==='association'&&key==='case'&&<ActionProposal r={r} mandates={d.mandates} done={data.refresh}/>}</details>):<p className="empty">Aucun dossier partagé dans votre périmètre.</p>}</section>)}
     {view==='progress'&&<section><h2>Suivi interne des doléances</h2>{d.case.length?d.case.map((r:Row)=><CaseProgress key={r.id} r={r}/>):<p>Aucun dossier partagé dans votre périmètre.</p>}</section>}
     {role==='association'&&view==='cases'&&<>
     <h2>Doléances à vérifier</h2>
@@ -116,7 +116,7 @@ function Workspace({role}:{role:string}){
     {m.status}<h2>Mandats actifs</h2>{d.mandates.map((r:Row)=><p key={r.association_id+r.school_id}>{r.association} · {r.school}</p>)}<h2>Doléances publiques de vos établissements</h2>{d.public.map((r:Row)=><details className="record" key={r.id}><summary>{r.title} · {r.school}</summary><p><a href={'/doleances/'+r.id}>Lire la fiche publique</a> · {follow[r.followup]}</p>
     <div className="buttons">{d.mandates.filter((a:Row)=>a.school_id===r.school_id).map((a:Row)=><button key={a.association_id} type="button" className="secondary" disabled={m.busy||r.positions?.some((p:Row)=>p.id===a.association_id&&p.stance==='supports')} onClick={()=>void m.send('/workspace/support',{request:r.id,association:a.association_id},data.refresh)}>Soutenir au nom de {a.association}</button>)}</div>
     <form className="form" onSubmit={e=>void m.send('/workspace/position',{...formData(e),request:r.id})}><Field label="Association représentée"><Select name="association" options={Object.fromEntries(d.mandates.filter((x:Row)=>x.school_id===r.school_id).map((x:Row)=>[x.association_id,x.association]))}/></Field><Field label="Position"><Select name="stance" options={{supports:'Soutient',neutral:'Ne se prononce pas'}}/></Field><Field label="Commentaire public proposé"><textarea name="comment"/></Field><button className="secondary" disabled={m.busy}>Proposer la position</button></form>
-    <ActionProposal r={r} mandates={d.mandates}/>
+    <ActionProposal r={r} mandates={d.mandates} done={data.refresh}/>
     {m.status}</details>)}
     <h2>Positions enregistrées</h2>{d.positions.length?d.positions.map((p:Row)=><div className="listline" key={p.request_id+p.association_id}><a href={'/doleances/'+p.request_id}>{d.public.find((c:Row)=>c.id===p.request_id)?.title??'Voir la doléance'}</a><span>{stance[p.stance]} · {dateLabel(p.changed_at)}</span></div>):<p>Aucune position enregistrée.</p>}
     <h2>Actions proposées</h2>{d.actions.length?d.actions.map((a:Row)=><div className="listline" key={a.id}><strong>{a.type} · {a.organization}</strong><span>{dateLabel(a.date)} · {a.validated_at?'Validée':'À modérer'}</span></div>):<p>Aucune action proposée.</p>}</>}</>}</Load>
@@ -145,9 +145,18 @@ function ContactParent({id}:{id:string}) {
     {error&&<p role="alert" className="error">{error}</p>}
   </div>;
 }
-function ActionProposal({r,mandates}:{r:Row;mandates:Row[]}) {
+function ActionProposal({r,mandates,done}:{r:Row;mandates:Row[];done:()=>void}) {
   const options=Object.fromEntries(mandates.filter(x=>x.school_id===r.school_id).map(x=>[x.association_id,x.association]));
-  return <Command command="/workspace/action" title="Proposer une action" fields={actionFields} defaults={{request:r.id}} extra={[[ 'association','Association représentée',options ]]}/>;
+  if(!Object.keys(options).length) return null;
+  const association:FieldSpec=['association','Association représentée',options];
+  const responseFields:FieldSpec[]=[
+    association,['organization','Établissement, service ou organisme répondant'],['date','Date de réception','date'],
+    ['source','Source publique HTTPS','url',true],['body','Réponse reçue (sans coordonnées privées)','textarea']
+  ];
+  return <>
+    <Command command="/workspace/response" title="Consigner une réponse de l’administration" fields={responseFields} fixed={{request:r.id}} done={done}/>
+    <Command command="/workspace/action" title="Proposer une action" fields={actionFields.filter(([key])=>key!=='request')} fixed={{request:r.id}} extra={[association]} done={done}/>
+  </>;
 }
 type FieldSpec=[string,string,(string|Record<string,string>)?,boolean?];
 const actionFields:FieldSpec[]=[['request','Référence de la doléance'],['type','Type (transmission, réponse, engagement, action…)'],['organization','Responsable ou organisme'],['date','Date','date'],['deadline','Échéance','date',true],['state','État de l’action'],['source','Source HTTPS','url',true],['body','Texte public expurgé','textarea']];

@@ -131,7 +131,10 @@ async function startAccountSession(env:Env,account:{id:string;role:string;tempor
 function caseQuery() {
   return `SELECT r.id,v.title,v.body,v.details,r.category,r.followup,MAX(v.validated_at,COALESCE((SELECT MAX(a.validated_at) FROM actions a WHERE a.request_id=r.id),v.validated_at),COALESCE(r.followup_at,v.validated_at)) updated_at,v.validated_at published_at,v.publication_association_name,
     e.name school,e.id school_id,e.country,e.city,e.campus,e.status,e.source,e.status_source,
-    (SELECT COUNT(*) FROM supports s JOIN parents p ON p.id=s.parent_id WHERE s.request_id=r.id AND s.active=1 AND p.active=1 AND p.verified_at IS NOT NULL) supports,
+    (SELECT COUNT(DISTINCT p.phone_index) FROM supports s JOIN parents p ON p.id=s.parent_id WHERE s.request_id=r.id
+      AND s.active=1 AND p.active=1 AND (p.verified_at IS NOT NULL OR s.whatsapp_verified=1)) supports,
+    (SELECT COUNT(DISTINCT p.phone_index) FROM supports s JOIN parents p ON p.id=s.parent_id WHERE s.request_id=r.id
+      AND s.active=1 AND p.active=1 AND p.verified_at IS NOT NULL) parent_supports,
     (SELECT COUNT(*) FROM positions p JOIN association_schools a ON a.association_id=p.association_id AND a.school_id=r.school_id JOIN parent_associations pa ON pa.id=p.association_id WHERE p.request_id=r.id AND p.stance='supports' AND a.active=1 AND pa.active=1) association_supports
     FROM requests r JOIN schools e ON e.id=r.school_id JOIN versions v ON ${publicVersion('case')} WHERE ${publicWhere('case')}`;
 }
@@ -239,6 +242,21 @@ async function api(req:Request,env:Env,path:string,urlObject:URL):Promise<Respon
     for (const item of items) item.positions=await casePositions(db,item.id,item.school_id);
     return json({items,total:total?.total??0,page});
   }
+  const quickSupport=path.match(/^\/api\/cases\/([a-f0-9-]{36})\/support$/);
+  if(quickSupport&&(method==='GET'||method==='POST')) {
+    const actor=await getActor();
+    const record=quickSupport[1];
+    if(method==='GET') {
+      const saved=actor?.role==='parent'&&await one(db,'SELECT active FROM supports WHERE request_id=? AND parent_id=?',record,actor.id);
+      return json({supported:!!(saved&&saved.active)});
+    }
+    must(actor?.role==='parent'&&actor.whatsapp,'Connectez-vous avec WhatsApp pour soutenir cette doléance.',401);
+    await input(z.object({}));
+    await throttle(db,env,req,path,20);
+    const [saved]=await db.batch(whatsappSupportWrites(db,record,actor.id));
+    must(saved.meta.changes===1,'Cette doléance n’est plus ouverte au soutien.',404);
+    return json({supported:true});
+  }
   const casePath=path.match(/^\/api\/cases\/([^/]+)$/);
   if(method==='GET'&&casePath) {
     const item=lookup(await one(db,caseQuery()+' AND r.id=?',casePath[1]));
@@ -246,7 +264,7 @@ async function api(req:Request,env:Env,path:string,urlObject:URL):Promise<Respon
       casePositions(db,item.id,item.school_id),
       all(db,'SELECT type,organization,date,deadline,state,source,body FROM actions WHERE request_id=? AND validated_at IS NOT NULL ORDER BY date DESC',item.id),
       all(db,`SELECT s.abbreviated FROM supports s JOIN parents p ON p.id=s.parent_id WHERE s.request_id=? AND s.active=1 AND p.active=1 AND p.verified_at IS NOT NULL AND s.abbreviated IS NOT NULL LIMIT 100`,item.id),
-      one(db,`SELECT COUNT(*) total FROM supports s JOIN parents p ON p.id=s.parent_id JOIN parent_schools ps ON ps.parent_id=p.id AND ps.school_id=? WHERE s.request_id=? AND s.active=1 AND p.active=1 AND p.verified_at IS NOT NULL`,item.school_id,item.id)
+      one(db,`SELECT COUNT(DISTINCT p.phone_index) total FROM supports s JOIN parents p ON p.id=s.parent_id JOIN parent_schools ps ON ps.parent_id=p.id AND ps.school_id=? WHERE s.request_id=? AND s.active=1 AND p.active=1 AND p.verified_at IS NOT NULL`,item.school_id,item.id)
     ]);
     return json({...item,positions,actions,supporters,schoolSupports:schoolSupports?.total??0});
   }
@@ -336,16 +354,17 @@ async function startHostedSignIn(env:Env,req:Request,input:Input,actor:Actor,ses
   const provider=authAction(env);
   must(provider,'La connexion WhatsApp n’est pas encore configurée.',503);
   must(actor?.role!=='admin','Déconnectez-vous de l’administration pour continuer.',403);
-  const {purpose,returnTo}=await input(z.object({
+  const {purpose,returnTo,supportRequest}=await input(z.object({
     purpose:z.literal('parent').default('parent'),
-    returnTo:z.string().max(300).optional()
+    returnTo:z.string().max(300).optional(),supportRequest:uuid.optional()
   }));
   await throttle(env.DB,env,req,'whatsapp-hosted-start',8,60);
   const browser=token(), state=token(), verifier=token(), age=600;
-  const target=returnTo && /^\/(?:deposer|soutenir)(?:\?dossier=[a-f0-9-]{36})?$/.test(returnTo)?returnTo:'/suivi';
+  if(supportRequest) lookup(await one(env.DB,caseQuery()+' AND r.id=?',supportRequest));
+  const target=supportRequest?'/soutenir?dossier='+supportRequest:returnTo && /^\/(?:deposer|soutenir)(?:\?dossier=[a-f0-9-]{36})?$/.test(returnTo)?returnTo:'/suivi';
   try {
-    await run(env.DB,`INSERT INTO whatsapp_hosted_signins(browser_hash,state_hash,verifier,expires,purpose,return_to,session_hash)
-      VALUES(?,?,?,?,?,?,?)`,await digest(browser),await digest(state),verifier,now()+age,purpose,target,sessionHash);
+    await run(env.DB,`INSERT INTO whatsapp_hosted_signins(browser_hash,state_hash,verifier,expires,purpose,return_to,session_hash,support_request_id)
+      VALUES(?,?,?,?,?,?,?,?)`,await digest(browser),await digest(state),verifier,now()+age,purpose,target,sessionHash,supportRequest??null);
   } catch(error) {
     const cause=error instanceof Error && error.cause instanceof Error ? error.cause.message : '';
     const detail=error instanceof Error ? error.message+' '+cause : '';
@@ -369,7 +388,7 @@ async function finishHostedSignIn(env:Env,req:Request,url:URL,currentSession:str
     'La connexion a expiré ou a été ouverte dans un autre navigateur.',401);
   const db=env.DB;
   const attempt=await one(db,`DELETE FROM whatsapp_hosted_signins WHERE browser_hash=? AND state_hash=? AND expires>?
-    RETURNING verifier,purpose,return_to,session_hash`,await digest(browser),await digest(state),now());
+    RETURNING verifier,purpose,return_to,session_hash,support_request_id`,await digest(browser),await digest(state),now());
   must(attempt,'La connexion a expiré ou a déjà été utilisée.',401);
   try {
     must(!currentSession||currentSession===attempt.session_hash,'La session a changé. Relancez la connexion.',409);
@@ -434,14 +453,27 @@ async function openHostedSession(env:Env,url:URL,provider:NonNullable<ReturnType
   }
   must(parent);
   const cfg=await settings(db);
-  return whatsappSession(env,parent,null,sessionHash,attempt.return_to,int(cfg.parent_session_hours,168,1,168)*3600);
+  return whatsappSession(env,parent,sessionHash,attempt.return_to,int(cfg.parent_session_hours,168,1,168)*3600,attempt.support_request_id);
 }
-async function whatsappSession(env:Env,parent:string|null,account:string|null,sessionHash:string|null,returnTo:string,age:number) {
+function whatsappSupportWrites(db:D1Database,record:string,parent:string) {
+  const save=put(db,`INSERT INTO supports(request_id,parent_id,active,whatsapp_verified)
+    SELECT r.id,p.id,1,1 FROM requests r JOIN versions v ON ${publicVersion('case')}
+    JOIN parents p ON p.id=? AND p.active=1 JOIN whatsapp_parent_identities w ON w.parent_id=p.id
+    WHERE r.id=? AND ${publicWhere('case')}
+    ON CONFLICT(request_id,parent_id) DO UPDATE SET active=1,whatsapp_verified=1,
+      abbreviated=CASE WHEN supports.active=1 THEN supports.abbreviated END`,parent,record);
+  const closePending=put(db,`UPDATE support_queue SET state='withdrawn'
+    WHERE request_id=? AND parent_id=? AND state IN ('pending','incomplete') AND changes()=1`,record,parent);
+  return [save,closePending];
+}
+async function whatsappSession(env:Env,parent:string,sessionHash:string|null,returnTo:string,age:number,supportRequest:string|null) {
   const db=env.DB, secret=token();
-  await db.batch([
-    put(db,"INSERT INTO sessions(hash,parent_id,account_id,expires,auth_method) VALUES(?,?,?,?,'whatsapp')",await digest(secret),parent,account,now()+age),
-    ...(sessionHash?[put(db,'DELETE FROM sessions WHERE hash=?',sessionHash)]:[])
+  const result=await db.batch([
+    put(db,"INSERT INTO sessions(hash,parent_id,expires,auth_method) VALUES(?,?,?,'whatsapp')",await digest(secret),parent,now()+age),
+    ...(sessionHash?[put(db,'DELETE FROM sessions WHERE hash=?',sessionHash)]:[]),
+    ...(supportRequest?whatsappSupportWrites(db,supportRequest,parent):[])
   ]);
+  if(supportRequest&&result.at(-2)?.meta.changes!==1) returnTo+='&soutien=indisponible';
   const headers=new Headers();
   headers.append('Set-Cookie',cookie(env,secret,age));
   headers.append('Set-Cookie',hostedCookie(env,'',0));
@@ -783,10 +815,12 @@ async function workspace(env:Env,req:Request,path:string,q:URLSearchParams,input
     }
     if(path==='/api/workspace/publish') return publishAsAssociation(db,input,account);
     if(path==='/api/workspace/support') return supportAsAssociation(db,input,account);
-    if(path==='/api/workspace/position'||path==='/api/workspace/action') {
+    if(['/api/workspace/position','/api/workspace/action','/api/workspace/response'].includes(path)) {
       const b=await input(path.endsWith('/position')
         ? z.object({request:uuid,association:uuid,stance:z.enum(['supports','neutral']),comment:optional(1500)})
-        : actionSchema.extend({association:uuid}));
+        : path.endsWith('/response')
+          ? actionSchema.omit({type:true,state:true,deadline:true}).extend({association:uuid}).transform(response=>({...response,type:'Réponse de l’administration',state:'Reçue'}))
+          : actionSchema.extend({association:uuid}));
       const publicCase=await one(db,caseQuery()+' AND r.id=?',b.request);
       const access=publicCase??(!('stance' in b)?await one(db,`SELECT r.school_id FROM requests r JOIN schools e ON e.id=r.school_id
         WHERE r.id=? AND ${sharedWhere('case','association')} AND (${granted('case','r.id','?')} OR ${granted('case','r.id',"'associations_all'")})
@@ -799,7 +833,10 @@ async function workspace(env:Env,req:Request,path:string,q:URLSearchParams,input
         put(db,`INSERT INTO position_proposals(id,request_id,association_id,account_id,stance,comment) VALUES(?,?,?,?,?,?)`,id(),b.request,b.association,account,b.stance,b.comment),
         audit(db,account,'position_proposed',b.request)
       ]);
-      else await addAction(db,account,b,false);
+      else {
+        if(path.endsWith('/response')) checkPublicationText({...b,title:b.organization});
+        await addAction(db,account,b,false);
+      }
       return json({ok:true});
     }
   }

@@ -174,6 +174,16 @@ test('Publication par version et positions sous mandat, soutiens concurrents et 
   const parentCase=(await expect(bulk('/api/parent/dashboard','parent'))).cases.find(r=>r.id===record);
   assert.equal(parentCase.actions[0].type,'Réponse reçue');
   assert.equal((await expect(bulk('/api/cases/'+record))).actions[0].type,'Réponse reçue');
+  const reply={request:record,association,organization:'Direction',date:'2026-01-02',body:'Le service a répondu.'};
+  await expect(bulk('/api/workspace/response','elected',reply),403);
+  await expect(bulk('/api/workspace/response','other',reply),403);
+  await expect(bulk('/api/workspace/response','association',{...reply,body:'Contact : parent@example.org'}),422);
+  await expect(bulk('/api/workspace/response','association',reply));
+  assert.equal((await expect(bulk('/api/cases/'+record))).actions.length,1);
+  const draft=await first("SELECT id FROM actions WHERE request_id=? AND type='Réponse de l’administration'",record);
+  await expect(bulk('/api/admin/approve-action','admin',{id:draft.id}));
+  assert.equal((await expect(bulk('/api/cases/'+record))).actions[0].body,reply.body);
+
 
   assert.equal(item.positions.find(p=>p.id===association).stance,'not_contacted');
   assert.equal((await expect(bulk('/api/cases'))).items[0].publication_association_name,'Association choisie');

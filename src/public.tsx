@@ -1,3 +1,4 @@
+import { QuickSupport } from './whatsapp-signin';
 import { useState } from 'react';
 import { Field, Load, Page, Select, WhatsApp, WhatsAppQr, caseCategories, channels, dateLabel, follow, nature, ratings, meetings, stance, statuses, useConfig, useData, type Row } from './common';
 
@@ -7,7 +8,7 @@ const questions=[
   ['Qui peut déposer une doléance ?', 'Toutes les familles du réseau mondial d’enseignement français à l’étranger, quelle que soit leur nationalité. Les élèves sont au centre de la démarche.'],
   ['Dois-je créer un compte ?', 'Connectez-vous avec WhatsApp pour déposer, soutenir ou retrouver vos demandes. L’équipe vérifie votre lien avec l’établissement. Toute publication publique reste soumise à votre accord et à notre validation.'],
   ['Qui voit mon dossier ?', 'Vous et l’équipe habilitée pouvez consulter le dossier original. Les associations et observateurs habilités peuvent lire le texte que vous avez rédigé lorsque vous en autorisez le partage.'],
-  ['Que signifie un soutien vérifié ?', 'Il exprime l’appui d’un parent dont le lien avec le réseau a été vérifié. Le compteur ne constitue ni un vote ni un sondage. L’identité abrégée est facultative et peut être reconnaissable.'],
+  ['Que signifie un soutien vérifié ?', 'Vous pouvez soutenir une doléance avec un numéro WhatsApp vérifié. Les parents dont le lien avec le réseau ou l’établissement a été vérifié sont comptés séparément. Le total représente des soutiens à la demande.'],
   ['Comment contacter l’équipe ?', 'Rejoignez la communauté WhatsApp pour poser une question ou demander à parler à l’équipe. La vérification et les échanges sur les dossiers se poursuivent en privé. Votre numéro peut être visible dans certains groupes de la communauté.']
 ];
 const icons:Record<string,string>={mission:'M4 13h4l3 7 4-15 3 8h2',submit:'M5 4h10l4 4v12H5z M9 12h6 M9 16h6',verify:'M12 3l8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6z M8 12l3 3 5-6',share:'M7 12h10 M7 12l10-6 M7 12l10 6 M7 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4 M19 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4 M19 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4',track:'M4 19h16 M6 15v-3 M12 15V6 M18 15V9'};
@@ -147,18 +148,29 @@ export function Cases(){
   const [filter,set]=useState<Row>({});
   const data=useData('/cases?'+query(filter));
   return <Page title="Doléances publiques" intro="Demandes validées, soutiens vérifiés et suivi des réponses dans le réseau mondial."><div className="buttons"><a className="button primary" href="/deposer">Écrire une doléance</a><a href="/suivi">Mon suivi</a></div><Filters values={filter} change={set} cases/>
-    <Load state={data}>{(d:Row)=>d.items.length?<><p>{d.total} doléance(s)</p><div className="tablewrap"><table><thead><tr>{['Doléance','Pays / ville','Établissement','Soutiens de parents','Associations qui soutiennent','Autres positions','Suivi','Dernière mise à jour'].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>{d.items.map((r:Row)=><tr key={r.id}><td><a href={'/doleances/'+r.id}>{r.title}</a><br/><small>{r.category}</small>{r.publication_association_name&&<><br/><small>Publication validée par {r.publication_association_name}</small></>}</td><td>{r.country} · {r.city}</td><td>{r.school}</td><td>{r.supports}</td><td>{r.positions.filter((p:Row)=>p.stance==='supports').map((p:Row)=>p.name).join(', ')||'—'}</td><td>{r.positions.filter((p:Row)=>p.stance!=='supports').map((p:Row)=>p.name+' · '+stance[p.stance]).join(', ')||'—'}</td><td><span className="tag">{follow[r.followup]}</span></td><td>{dateLabel(r.updated_at)}</td></tr>)}</tbody></table></div><div className="buttons"><button className="secondary" disabled={d.page===1} onClick={()=>set({...filter,page:String(d.page-1)})}>Page précédente</button><span>Page {d.page}</span><button className="secondary" disabled={d.page*12>=d.total} onClick={()=>set({...filter,page:String(d.page+1)})}>Page suivante</button></div></>:<div className="empty">Aucune doléance publique dans ce périmètre.</div>}</Load></Page>;
+    <Load state={data}>{(d:Row)=>d.items.length?<><p>{d.total} doléance(s)</p><div className="tablewrap"><table><thead><tr>{['Doléance','Pays / ville','Établissement','Soutiens · dont parents vérifiés','Associations qui soutiennent','Autres positions','Suivi','Dernière mise à jour'].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>{d.items.map((r:Row)=><tr key={r.id}><td><a href={'/doleances/'+r.id}>{r.title}</a><br/><small>{r.category}</small>{r.publication_association_name&&<><br/><small>Publication validée par {r.publication_association_name}</small></>}</td><td>{r.country} · {r.city}</td><td>{r.school}</td><td>{r.supports}<br/><small>dont {r.parent_supports} parent(s) vérifié(s)</small></td><td>{r.positions.filter((p:Row)=>p.stance==='supports').map((p:Row)=>p.name).join(', ')||'—'}</td><td>{r.positions.filter((p:Row)=>p.stance!=='supports').map((p:Row)=>p.name+' · '+stance[p.stance]).join(', ')||'—'}</td><td><span className="tag">{follow[r.followup]}</span></td><td>{dateLabel(r.updated_at)}</td></tr>)}</tbody></table></div><div className="buttons"><button className="secondary" disabled={d.page===1} onClick={()=>set({...filter,page:String(d.page-1)})}>Page précédente</button><span>Page {d.page}</span><button className="secondary" disabled={d.page*12>=d.total} onClick={()=>set({...filter,page:String(d.page+1)})}>Page suivante</button></div></>:<div className="empty">Aucune doléance publique dans ce périmètre.</div>}</Load></Page>;
 }
 export function CaseDetail({id}:{id:string}){
   const data=useData('/cases/'+id);
   return <Load state={data}>{(r:Row)=><Page title={r.title} intro={r.school+' · '+r.city+' · '+r.country}>
     <div className="buttons"><span className="tag">{follow[r.followup]}</span><span>{statuses[r.status]} · publié le {dateLabel(r.published_at)} · actualisé le {dateLabel(r.updated_at)}</span></div>
     {r.publication_association_name&&<p><strong>Publication validée par {r.publication_association_name}</strong></p>}
-    <div className="grid detail"><article className="card"><h2>Texte public</h2><p className="preline">{r.body}</p>{r.details&&<><h3>Demande et éléments documentés</h3><p className="preline">{r.details}</p></>}{r.status_source&&<a href={r.status_source}>Source du statut de gestion</a>}</article><aside className="card"><h2>{r.supports} soutien(s) vérifié(s)</h2><p>{r.schoolSupports} avec rattachement vérifié à l’établissement.</p>{r.supporters.length>0&&<p>{r.supporters.map((s:Row)=>s.abbreviated).join(', ')}</p>}<a className="button primary" href={'/soutenir?dossier='+id}>Je soutiens cette demande</a><p><a href="/correction">Signaler un problème</a></p></aside></div>
+    <div className="grid detail"><article className="card"><h2>Texte public</h2><p className="preline">{r.body}</p>{r.details&&<><h3>Demande et éléments documentés</h3><p className="preline">{r.details}</p></>}{r.status_source&&<a href={r.status_source}>Source du statut de gestion</a>}</article><aside className="card"><h2>{r.supports} soutien(s) vérifié(s)</h2><p>Dont {r.parent_supports} parent(s) vérifié(s), avec {r.schoolSupports} rattachement(s) vérifié(s) à cet établissement.</p>{r.supporters.length>0&&<p>{r.supporters.map((s:Row)=>s.abbreviated).join(', ')}</p>}<QuickSupport id={id} onSupported={data.refresh}/><p><a href="/correction">Signaler un problème</a></p></aside></div>
     <h2>Associations qui soutiennent la doléance</h2>
     {r.positions.some((p:Row)=>p.stance==='supports')?<ul>{r.positions.filter((p:Row)=>p.stance==='supports').map((p:Row)=><li key={p.id}>{p.name}</li>)}</ul>:<p>Aucun soutien associatif enregistré.</p>}
     <h2>Positions des associations</h2>{r.positions.length?r.positions.map((p:Row)=><div className="listline" key={p.id}><strong>{p.name}</strong><span>{stance[p.stance]} {p.changed_at&&'· '+dateLabel(p.changed_at)}</span>{p.comment&&<p>{p.comment}</p>}</div>):<p>Aucune association référencée pour cet établissement.</p>}
     <h2>Chronologie</h2>{r.actions.length?r.actions.map((a:Row,i:number)=><article className="listline" key={i}><strong>{a.type} · {a.organization}</strong><span>{dateLabel(a.date)} · {a.state} {a.deadline&&'· échéance '+dateLabel(a.deadline)}</span><p>{a.body}</p>{a.source&&<a href={a.source}>Source</a>}</article>):<p>Aucune action publiée.</p>}</Page>}</Load>;
+}
+export function SupportPage() {
+  const dossier=new URLSearchParams(location.search).get('dossier')??'';
+  if(!/^[a-f0-9-]{36}$/.test(dossier)) return <Page title="Soutenir une doléance"><a href="/doleances">Consulter les doléances</a></Page>;
+  return <SupportCase id={dossier}/>;
+}
+function SupportCase({id}:{id:string}) {
+  const data=useData('/cases/'+id);
+  return <Page title="Soutien à une doléance"><Load state={data}>{r=><div className="card">
+    <h2>{r.title}</h2><QuickSupport id={id}/><p><a href={'/doleances/'+id}>Voir la doléance</a></p>
+  </div>}</Load></Page>;
 }
 function CountryLegalReferences({country,state}:{country:string;state:{data?:Row[];error?:string}}) {
   const references=state.data?.filter(reference=>reference.country===country)??[];

@@ -30,7 +30,7 @@ Pour effacer une seule doléance, ouvrez **Effacer cette doléance** puis saisis
 
 L’équipe prépare une version expurgée destinée au public. Le parent l’approuve depuis son suivi. Après vérification du dossier, l’administration peut publier la version approuvée. Si le parent a aussi autorisé le partage avec l’association, un représentant muni d’un mandat actif pour cet établissement peut relire la version dans **Versions à relire et à publier**, puis choisir **Valider et publier**. Le nom de l’association apparaît alors sur la fiche publique et dans la liste des doléances.
 
-Depuis la fiche dans l’espace professionnel, le bouton **Soutenir au nom de…** rend publique la position de l’association mandatée. La validation de la publication et le soutien sont deux décisions distinctes. Les propositions avec commentaire continuent à passer par la modération.
+Depuis la fiche dans l’espace professionnel, le bouton **Soutenir au nom de…** rend publique la position de l’association mandatée. La validation de la publication et le soutien sont deux décisions distinctes. Les propositions avec commentaire continuent à passer par la modération. Depuis une doléance accessible dans son établissement, une APE peut aussi **Consigner une réponse de l’administration** avec la date et le service répondant. L’équipe la valide dans **Suivi interne** avant qu’elle ne rejoigne la chronologie.
 
 ## Matrice des permissions
 
@@ -46,7 +46,7 @@ Les lectures privées appliquent les règles SQL sur le binding D1 principal. Le
 
 ## Connexion avec WhatsApp
 
-Le Worker utilise AuthAction pour confirmer le contrôle du numéro WhatsApp. La qualité de parent et le lien avec l’établissement restent vérifiés séparément. Le parent peut suivre sa demande dès la connexion. Les soutiens restent en attente avant vérification de son lien avec le réseau. Les documents publics restent soumis au consentement explicite et à la modération.
+Le Worker utilise AuthAction pour confirmer le contrôle du numéro WhatsApp. La qualité de parent et le lien avec l’établissement restent vérifiés séparément. Le parent peut suivre sa demande dès la connexion. Le bouton de soutien enregistre directement le soutien après confirmation WhatsApp. Le total public distingue les personnes dont le lien parental a été vérifié. Les anciennes demandes passées par la file de vérification peuvent toujours y être traitées. Les documents publics restent soumis au consentement explicite et à la modération.
 
 Consultez le [README](../README.md#connexion-avec-whatsapp-authaction) pour les paramètres WhatsApp du Worker.
 

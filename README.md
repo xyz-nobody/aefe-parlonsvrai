@@ -135,7 +135,7 @@ Le Worker contrôle la signature du jeton OpenID, son émetteur, son audience, s
 
 Avant d’activer `AUTHACTION_WHATSAPP_ONLY=true`, vérifiez que le tenant est dédié à WhatsApp : désactivez les autres connexions, y compris sur l’application SPA, et n’y provisionnez aucun compte avec un nom d’utilisateur téléphonique par un autre canal. Sur ce tenant dédié, le Worker peut utiliser le `username` signé. Sans ce réglage, seul un numéro marqué vérifié par UserInfo est accepté. Un essai réel doit confirmer la valeur renvoyée par le tenant. La référence `WA-IDENTITY-TELEPHONE` indique que le Worker n’a pas pu établir ce numéro.
 
-Pour un nouveau parent, WhatsApp suffit à ouvrir son espace personnel. Un soutien devient public après validation de son lien avec le réseau. Pour une fiche parent existante déjà vérifiée, ouvrez d’abord l’ancien lien personnel et terminez la connexion WhatsApp dans le même navigateur pour rattacher l’accès. Les mandats, périmètres et consentements restent gérés dans D1.
+Pour un nouveau parent, WhatsApp suffit à ouvrir son espace personnel. Une doléance publique peut recevoir un soutien après confirmation du numéro WhatsApp. Le compteur distingue les parents dont le lien avec le réseau a été vérifié. Pour une fiche parent existante déjà vérifiée, ouvrez d’abord l’ancien lien personnel et terminez la connexion WhatsApp dans le même navigateur pour rattacher l’accès. Les mandats, périmètres et consentements restent gérés dans D1.
 
 [Connexion WhatsApp hébergée](https://docs.authaction.com/whatsapp-login/) · [AuthAction PKCE](https://docs.authaction.com/authentication/02-pkce/) · [Secrets du Worker](https://developers.cloudflare.com/workers/configuration/secrets/)
 
