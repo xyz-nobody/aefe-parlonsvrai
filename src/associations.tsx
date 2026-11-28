@@ -35,6 +35,7 @@ export function Associations() {
           <AssociationWhatsApp invite={paulCezanneWhatsApp}/>
         </article>
       </div>
+      <p className="association-source"><a href="https://ecole-cezanne.ac.ma/">Site de l’école Paul-Cézanne</a></p>
     </section>
   </Page>;
 }
