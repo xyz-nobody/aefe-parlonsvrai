@@ -2,6 +2,7 @@ import { Page } from './common';
 
 const schoolSource='https://www.lycee-descartes.ac.ma/elections-representants-parents-conseil-etablissement-2026-2027/';
 const renouveauWhatsApp='https://chat.whatsapp.com/JhJRBCobHWyEEgST9hMX53?s=sw&p=a&iam=2';
+const paulCezanneWhatsApp='https://chat.whatsapp.com/JNiuhrMuVEcKboZJEZmmLA?s=cl&p=i&iam=2';
 const associations=[
   {name:'Renouveau',description:'Liste de parents d’élèves du lycée Descartes.',logo:'/renouveau-descarte.webp',whatsapp:renouveauWhatsApp},
   {name:'CAPE',description:'Collectifs autonomes de parents d’élèves.',logo:'/cape-descartes.webp'},
@@ -14,16 +15,25 @@ function AssociationWhatsApp({invite}:{invite?:string}) {
 }
 
 export function Associations() {
-  return <Page title="Associations de parents d’élèves" intro="Les groupes et associations de parents du lycée Descartes à Rabat, au Maroc.">
+  return <Page title="Associations de parents d’élèves" intro="Les groupes et associations de parents d’élèves à Rabat, au Maroc.">
     <section aria-labelledby="rabat-associations">
       <h2 id="rabat-associations">Maroc · Rabat</h2>
+      <h3>Lycée Descartes</h3>
       <div className="grid three">{associations.map(a=><article className="card association-card" key={a.name}>
         <img src={a.logo} alt="" loading="lazy"/>
-        <h3>{a.name}</h3>
+        <h4>{a.name}</h4>
         <p>{a.description}</p>
         <AssociationWhatsApp invite={a.whatsapp}/>
       </article>)}</div>
       <p className="association-source"><a href={schoolSource}>Listes et documents publiés par le lycée Descartes</a></p>
+      <h3>École Paul-Cézanne</h3>
+      <div className="grid three">
+        <article className="card association-card">
+          <h4>UCPE</h4>
+          <p>Union des conseils de parents d’élèves de l’école Paul-Cézanne.</p>
+          <AssociationWhatsApp invite={paulCezanneWhatsApp}/>
+        </article>
+      </div>
     </section>
   </Page>;
 }
@@ -39,6 +49,11 @@ export function Thanks() {
         <AssociationWhatsApp invite={renouveauWhatsApp}/>
         <a href="/ape">Voir les associations et groupes de parents à Rabat</a>
       </div>
+    </article>
+    <article className="card association-source">
+      <h2>Merci, Yasmine</h2>
+      <p>Merci à Yasmine, de l’UCPE de l’école Paul-Cézanne, pour son aide.</p>
+      <AssociationWhatsApp invite={paulCezanneWhatsApp}/>
     </article>
   </Page>;
 }
