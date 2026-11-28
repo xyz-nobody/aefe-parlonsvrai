@@ -1,4 +1,4 @@
-import { parentRelationship,schoolRelationships } from '../relationships';
+import { parentRelationship,schoolRelationships,studentClasses } from '../relationships';
 import { WhatsAppSignIn } from './whatsapp-signin';
 import { useState,type FormEvent } from 'react';
 import { Challenge,ConsentFields,Field,Load,Page,SchoolPicker,Select,WhatsApp,caseCategories,channels,dateLabel,emptyConsent,eventTypes,follow,formData,meetings,nature,publication,ratings,useConfig,useData,useMutation,verification,type Row } from './common';
@@ -49,7 +49,7 @@ function DepositForm({parent,verified,whatsapp,support}:{parent:boolean;verified
       {!support&&relationship===parentRelationship&&<>
         <p className="muted">Informations facultatives, réservées à votre dossier privé et à l’équipe habilitée.</p>
         <div className="grid two"><Field label="Prénom de l’enfant"><input name="studentFirst" maxLength={80} defaultValue={values.studentFirst}/></Field><Field label="Nom de l’enfant"><input name="studentLast" maxLength={80} defaultValue={values.studentLast}/></Field></div>
-        <Field label="Classe de l’enfant"><input name="studentClass" maxLength={60} defaultValue={values.studentClass}/></Field>
+        <Field label="Classe de l’enfant (facultatif)"><select name="studentClass" defaultValue={values.studentClass??''}><option value="">Choisir une classe</option>{studentClasses.map(level=><option key={level}>{level}</option>)}</select></Field>
       </>}{support&&!whatsapp&&<label className="check"><input type="checkbox" name="abbreviated" defaultChecked={values.abbreviated==='on'}/>Autoriser l’affichage de mon identité abrégée (prénom et initiale du nom). Elle peut être reconnue dans une petite communauté.</label>}</fieldset>}
     {!support&&step===1&&<><h2>Décrire la doléance</h2><p>Évitez les noms d’enfants, les coordonnées de tiers et les informations sensibles inutiles.</p><Field label="Sujet"><input name="title" required maxLength={180} defaultValue={values.title}/></Field><Field label="Catégorie"><select name="category" required defaultValue={values.category??''}><option value="">Choisir</option>{caseCategories.map(c=><option key={c}>{c}</option>)}</select></Field><Field label="Faits, dates ou période"><textarea name="original" rows={6} required maxLength={12000} defaultValue={values.original}/></Field><Field label="Changement ou réponse souhaitée"><textarea name="desired" rows={3} required maxLength={12000} defaultValue={values.desired}/></Field></>}
     {!support&&step===2&&<><p>Les options sont présélectionnées. Décochez celles que vous ne souhaitez pas autoriser.</p><ConsentFields school={school} value={consent} change={setConsent}/></>}

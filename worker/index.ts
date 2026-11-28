@@ -1,4 +1,4 @@
-import { parentRelationship,schoolRelationships } from '../relationships';
+import { parentRelationship,schoolRelationships,studentClasses } from '../relationships';
 import { z } from 'zod';
 import { authAction,AuthActionError,hostedCallback,type AuthActionConfig } from './authaction';
 import { bytes,digest,equal,mac,normalizeContactKey,now,password,phone,seal,token,totp,unseal } from './security';
@@ -440,7 +440,7 @@ async function whatsappSession(env:Env,parent:string|null,account:string|null,se
 }
 
 const applicantSchema=z.object({first:clean(80),last:clean(80)});
-const studentSchema=z.object({first:optional(80),last:optional(80),className:optional(60)});
+const studentSchema=z.object({first:optional(80),last:optional(80),className:z.enum([...studentClasses,'']).default('')});
 const contactSchema=applicantSchema.extend({phone:clean(40),relationship:clean(200),contact:z.literal(true)});
 async function submit(req:Request,env:Env,path:string,input:Input,actor:Actor) {
   must(!actor||actor.role==='parent');
