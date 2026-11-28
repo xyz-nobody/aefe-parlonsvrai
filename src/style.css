@@ -513,6 +513,14 @@ cite {
   margin-bottom:0;
 }
 
+.complaint-sharing-note {
+  color:var(--navy);
+  font-size:1.15rem;
+  font-weight:650;
+  text-decoration:underline;
+  text-underline-offset:.18em;
+}
+
 .field {
   display:grid;
   gap:.25rem;
