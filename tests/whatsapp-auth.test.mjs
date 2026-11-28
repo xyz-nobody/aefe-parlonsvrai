@@ -87,7 +87,7 @@ test('Le retour hébergé refuse un numéro sans confirmation et conserve la des
 
 test('Le retour hébergé refuse un jeton signé avec un nonce différent',async()=>{
   const response=await finish(await start(),{nonce:'wrong-nonce'});
-  assert.equal(response.headers.get('Location'),'/suivi?wa_error=provider');
+  assert.equal(response.headers.get('Location'),'/suivi?wa_error=oidc-nonce');
   assert.equal(cookie(response,'__Host-aefe'),undefined);
 });
 
@@ -154,4 +154,16 @@ test('Un soutien WhatsApp reste en attente et peut être retiré avant comptabil
   assert.equal((await request('/parent/dashboard',undefined,session)).json.pendingSupports.length,1);
   assert.equal((await request('/parent/withdraw-support',{request:record},session)).status,200);
   assert.equal((await request('/parent/dashboard',undefined,session)).json.pendingSupports.length,0);
+});
+
+test('Une migration de connexion absente renvoie une référence de schéma',async()=>{
+  await run('ALTER TABLE whatsapp_hosted_signins RENAME TO whatsapp_hosted_signins_test');
+  try {
+    const response=await start();
+    assert.equal(response.status,503);
+    assert.match(response.json.error,/WA-D1-SCHEMA/);
+    assert.doesNotMatch(response.json.error,/SQLITE|whatsapp_hosted_signins/);
+  } finally {
+    await run('ALTER TABLE whatsapp_hosted_signins_test RENAME TO whatsapp_hosted_signins');
+  }
 });

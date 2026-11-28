@@ -330,8 +330,16 @@ async function startHostedSignIn(env:Env,req:Request,input:Input,actor:Actor,ses
   try {
     await run(env.DB,`INSERT INTO whatsapp_hosted_signins(browser_hash,state_hash,verifier,expires,purpose,return_to,session_hash)
       VALUES(?,?,?,?,?,?,?)`,await digest(browser),await digest(state),verifier,now()+age,purpose,target,sessionHash);
-  } catch {
-    throw new Failure(503,'Impossible d’enregistrer la connexion WhatsApp. Référence : WA-D1.');
+  } catch(error) {
+    const cause=error instanceof Error && error.cause instanceof Error ? error.cause.message : '';
+    const detail=error instanceof Error ? error.message+' '+cause : '';
+    if(/no such table|no such column|has no column named/i.test(detail)) {
+      throw new Failure(503,'La base du Worker ne dispose pas du schéma WhatsApp attendu. Référence : WA-D1-SCHEMA.');
+    }
+    if(/constraint failed|SQLITE_CONSTRAINT/i.test(detail)) {
+      throw new Failure(503,'La base a refusé l’enregistrement de la tentative. Référence : WA-D1-CONSTRAINT.');
+    }
+    throw new Failure(503,'La base n’a pas enregistré la tentative WhatsApp. Référence : WA-D1-WRITE.');
   }
   const authorizationUrl=await provider.authorize(env.PUBLIC_ORIGIN+hostedCallback,state,verifier);
   return json({authorizationUrl},200,{'Set-Cookie':hostedCookie(env,browser,age)});
@@ -356,8 +364,11 @@ async function finishHostedSignIn(env:Env,req:Request,url:URL,currentSession:str
 }
 function hostedFailure(env:Env,target:string,error:unknown) {
   const url=new URL(target,env.PUBLIC_ORIGIN);
-  const reason=error instanceof AuthActionError ? (error.reason==='phone'?'phone':'provider')
-    : error instanceof Failure ? ([403,409].includes(error.status)?'access':'retry') : 'provider';
+  const reason=error instanceof AuthActionError
+    ? (error.reason==='phone'?'phone':`${error.operation}-${error.reason}`)
+    : error instanceof Failure
+      ? (error.status===503?'config':[403,409].includes(error.status)?'access':'retry')
+      : 'session';
   url.searchParams.set('wa_error',reason);
   return new Response(null,{status:303,headers:{Location:url.pathname+url.search,'Set-Cookie':hostedCookie(env,'',0)}});
 }
@@ -390,6 +401,7 @@ async function openHostedSession(env:Env,url:URL,provider:NonNullable<ReturnType
       'Ce numéro est associé à un dossier existant. Ouvrez d’abord votre lien personnel ou demandez à l’équipe de vous en transmettre un.',409);
     must(!actor||actor.id===previous?.id,'Le numéro ne correspond pas à votre session actuelle.',409);
     parent=previous?.id??id();
+    must(previous||/^[0-9a-f]{64}$/.test(env.CONTACT_KEY??''),'Chiffrement des coordonnées indisponible.',503);
     const contact=previous?null:await seal(env.CONTACT_KEY,{first:identity.name??'',last:'',phone:identity.phoneNumber});
     try {
       await db.batch([

@@ -1,6 +1,19 @@
 import { useState } from 'react';
 import { api,useConfig } from './common';
 
+function callbackMessage(reason:string|null) {
+  switch(reason) {
+    case 'phone': return 'AuthAction n’a pas transmis de numéro vérifié. Référence : WA-IDENTITY-TELEPHONE.';
+    case 'config': return 'La configuration du Worker est incomplète. Référence : WA-CONFIG.';
+    case 'session': return 'Le site n’a pas pu ouvrir la session. Référence : WA-SESSION.';
+    case 'access': return 'Ce compte ne peut pas ouvrir cet espace. Si vous rattachez un ancien suivi, ouvrez d’abord votre lien personnel.';
+    case 'retry': return 'La connexion a expiré, a été annulée ou a déjà été utilisée. Réessayez.';
+    case 'provider': return 'AuthAction n’a pas pu terminer la connexion. Relancez la connexion pour obtenir une référence détaillée.';
+  }
+  if(!reason || !/^(token|oidc|userinfo)-(?:[3-5][0-9]{2}|network|format|nonce|subject)$/.test(reason)) return '';
+  return `La validation AuthAction a échoué. Référence : WA-${reason.toUpperCase()}.`;
+}
+
 export function WhatsAppSignIn({purpose='parent'}:{purpose?:'parent'|'professional'}) {
   const config=useConfig();
   const [busy,setBusy]=useState(false);
@@ -19,13 +32,7 @@ export function WhatsAppSignIn({purpose='parent'}:{purpose?:'parent'|'profession
       setBusy(false);
     }
   }
-  const message=error || (!busy&&callbackError==='phone'
-    ? 'AuthAction n’a pas transmis de numéro vérifié. Contactez l’équipe avec la référence WA-IDENTITY-TELEPHONE.'
-    : !busy&&callbackError==='access'
-      ? 'Ce compte ne peut pas ouvrir cet espace. Si vous rattachez un ancien suivi, ouvrez d’abord votre lien personnel. Contactez l’équipe si nécessaire.'
-      : !busy&&callbackError==='provider'
-        ? 'AuthAction n’a pas pu terminer la connexion. Réessayez ou contactez l’équipe avec la référence WA-PROVIDER.'
-        : !busy&&callbackError==='retry'?'La connexion a expiré, a été annulée ou a déjà été utilisée. Réessayez.':'');
+  const message=error || (!busy?callbackMessage(callbackError):'');
   return <div className="card form">
     <h2>Se connecter avec WhatsApp</h2>
     {config.whatsappAuth===false&&<p>La connexion WhatsApp sera disponible dès que la configuration du service sera terminée.</p>}

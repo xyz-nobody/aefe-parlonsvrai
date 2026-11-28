@@ -11,7 +11,7 @@ export interface AuthActionConfig {
 export const hostedCallback='/api/auth/whatsapp/callback';
 
 export class AuthActionError extends Error {
-  constructor(readonly operation:'token'|'identity',readonly reason:number|'network'|'format'|'phone') {
+  constructor(readonly operation:'token'|'oidc'|'userinfo'|'identity',readonly reason:number|'network'|'format'|'phone'|'nonce'|'subject') {
     super('AuthAction indisponible.');
   }
 }
@@ -31,7 +31,7 @@ export function authAction(config:AuthActionConfig) {
   const origin='https://'+domain;
   const jwks=createRemoteJWKSet(new URL('/.well-known/jwks.json',origin),{timeoutDuration:8000});
 
-  async function request<T>(operation:'token'|'identity',path:string,schema:z.ZodType<T>,init:RequestInit):Promise<T> {
+  async function request<T>(operation:'token'|'userinfo',path:string,schema:z.ZodType<T>,init:RequestInit):Promise<T> {
     let response:Response;
     try {
       response=await fetch(origin+path,{...init,redirect:'manual',signal:AbortSignal.timeout(8000)});
@@ -69,16 +69,16 @@ export function authAction(config:AuthActionConfig) {
         ({payload:claims}=await jwtVerify(grant.id_token,jwks,{
           issuer:origin+'/',audience:clientId,algorithms:['RS256'],requiredClaims:['sub','exp','iat','nonce'],maxTokenAge:600
         }));
-        if(claims.nonce!==await digest('oidc:'+state) ||
-          (claims.azp!==undefined&&claims.azp!==clientId) ||
+        if((claims.azp!==undefined&&claims.azp!==clientId) ||
           (Array.isArray(claims.aud)&&claims.aud.length>1&&claims.azp!==clientId)) throw new Error();
       } catch {
-        throw new AuthActionError('identity','format');
+        throw new AuthActionError('oidc','format');
       }
-      const data=await request('identity','/oauth2/user',profile,{
+      if(claims.nonce!==await digest('oidc:'+state)) throw new AuthActionError('oidc','nonce');
+      const data=await request('userinfo','/oauth2/user',profile,{
         headers:{Authorization:'Bearer '+grant.access_token}
       });
-      if(data.sub!==claims.sub) throw new AuthActionError('identity','format');
+      if(data.sub!==claims.sub) throw new AuthActionError('userinfo','subject');
       // AuthAction documents E.164 usernames for WhatsApp identities. This fallback
       // requires a tenant where WhatsApp alone provisions and authenticates users.
       const number=data.phone_number_verified===true ? data.phone_number :
