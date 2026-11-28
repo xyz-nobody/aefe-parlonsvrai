@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { authAction,type AuthActionConfig } from './authaction';
+import { authAction,AuthActionError,type AuthActionConfig } from './authaction';
 import { bytes,digest,equal,mac,now,password,phone,seal,token,totp,unseal } from './security';
 import { granted,publicVersion,publicWhere,sharedWhere,tableFor } from './policy';
 import { calculate,type CohortRow } from './kpi';
@@ -318,8 +318,12 @@ async function whatsappAuthentication(env:Env,req:Request,path:string,input:Inpu
     const start=await provider.start();
     const secret=token(), expiry=Math.min(now()+600,Math.floor(Date.parse(start.expiresAt)/1000));
     must(expiry>now(),'La connexion WhatsApp a expiré.',409);
-    await run(db,'INSERT INTO whatsapp_signins(browser_hash,transaction_id,expires,purpose) VALUES(?,?,?,?)',
-      await digest(secret),start.transactionId,expiry,purpose);
+    try {
+      await run(db,'INSERT INTO whatsapp_signins(browser_hash,transaction_id,expires,purpose) VALUES(?,?,?,?)',
+        await digest(secret),start.transactionId,expiry,purpose);
+    } catch {
+      throw new Failure(503,'Impossible d’enregistrer la connexion WhatsApp. Référence : WA-D1.');
+    }
     return json({webUrl:start.webUrl,expiresAt:expiry*1000},200,{'Set-Cookie':cookie(env,secret,expiry-now(),name)});
   }
   await throttle(db,env,req,path,320);
@@ -992,6 +996,10 @@ export default {
       }
     } catch(e) {
       if(e instanceof Failure) response=json({error:e.message},e.status);
+      else if(e instanceof AuthActionError) {
+        const reason=e.reason==='network'?'RESEAU':e.reason==='format'?'FORMAT':e.reason;
+        response=json({error:`La connexion WhatsApp a échoué. Référence : WA-${e.operation.toUpperCase()}-${reason}.`},502);
+      }
       else if(e instanceof z.ZodError) response=json({error:'Vérifiez les champs indiqués.',fields:e.issues.map(x=>x.path.join('.'))},422);
       else response=json({error:'Une erreur empêche cette opération. Réessayez ou contactez l’équipe.'},500);
     }

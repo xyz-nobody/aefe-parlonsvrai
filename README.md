@@ -104,7 +104,7 @@ Le mode production exige AuthAction pour déposer, soutenir et ouvrir le suivi p
 | Nom du paramètre Worker | Valeur |
 | --- | --- |
 | `AUTHACTION_DOMAIN` | Domaine de ton tenant, au format `mon-tenant.eu.authaction.com`, sans protocole ni barre oblique |
-| `AUTHACTION_APPLICATION_ID` | Identifiant de l’application SPA sur laquelle WhatsApp est activé |
+| `AUTHACTION_APPLICATION_ID` | Identifiant figurant dans le chemin `/api/v1/whatsapp/<APPLICATION_ID>/transaction` de l’exemple serveur dans l’onglet Quickstart de la connexion WhatsApp |
 | `AUTHACTION_M2M_CLIENT_ID` | Client ID de l’application M2M |
 | `AUTHACTION_M2M_CLIENT_SECRET` | Client Secret M2M, stocké dans un secret Worker |
 
