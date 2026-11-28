@@ -73,7 +73,7 @@ test('Références juridiques publiques par pays',async()=>{
   assert.equal(rows.find(row=>row.country==='Vietnam').parliament_url,null);
 });
 test('Consentements par catégorie, mandats, vérification préalable, retrait et suspension',async()=>{
-  const b={key:uid(),school,category:'Autre',title:'Titre privé',original:'Récit original jamais diffusé',desired:'Demande privée',consent:{associations:[association],press:true,public:true}};
+  const b={key:uid(),school,category:'Autre',title:'Titre privé',original:'Récit original jamais diffusé',desired:'Demande privée',relationship:'Parent d’élève',student:{first:'Enfant confidentiel',className:'Classe confidentielle'},consent:{associations:[association],press:true,public:true}};
   record=(await expect(bulk('/api/submit','parent',b),201)).reference;
   await expect(bulk('/api/submit','parent',b));
   const shared=await expect(bulk('/api/admin/version','admin',{kind:'case',id:record,audience:'shared',title:'Titre partagé',body:'Version expurgée'}));
@@ -82,7 +82,11 @@ test('Consentements par catégorie, mandats, vérification préalable, retrait e
   await expect(verify(record));
   await expect(bulk('/api/admin/publish','admin',{id:shared.reference}));
   assert.equal((await expect(bulk('/api/cases'))).total,0);
-  for(const role of ['association','press']) assert.equal((await expect(bulk('/api/workspace',role))).case[0].body,'Version expurgée');
+  for(const role of ['association','press']) {
+    const entry=(await expect(bulk('/api/workspace',role))).case[0];
+    assert.equal(entry.body,'Version expurgée');
+    assert.doesNotMatch(JSON.stringify(entry),/student|Enfant confidentiel|Classe confidentielle/);
+  }
   for(const role of ['other','elected','official']) assert.equal((await expect(bulk('/api/workspace',role))).case.length,0);
   for(const role of ['press','elected','official']) {
     await expect(bulk('/api/workspace/position',role,{request:record,association,stance:'supports'}),403);
@@ -117,7 +121,7 @@ test('Publication par version et positions sous mandat, soutiens concurrents et 
   await expect(bulk('/api/admin/publish','admin',{id:revised.reference}),409);
   const item=await expect(bulk('/api/cases/'+record));
   assert.equal(item.title,'Titre public');
-  assert.doesNotMatch(JSON.stringify(item),/Titre privé|original jamais diffusé|33612345678|Nom secret/);
+  assert.doesNotMatch(JSON.stringify(item),/Titre privé|original jamais diffusé|33612345678|Nom secret|student|Enfant confidentiel|Classe confidentielle/);
   await expect(bulk('/api/workspace/position','other',{request:record,association,stance:'supports'}),403);
   await expect(bulk('/api/workspace/position','association',{request:record,association,stance:'supports'}));
   const proposal=await first('SELECT id FROM position_proposals');
@@ -130,7 +134,7 @@ test('Publication par version et positions sous mandat, soutiens concurrents et 
   assert.equal((await expect(bulk('/api/cases/'+record))).supports,0);
 });
 test('Un dépôt avec un numéro connu ne crée pas de session. Le lien doit être confirmé et est à usage unique',async()=>{
-  const r=await bulk('/api/submit',null,{key:uid(),school,category:'Autre',title:'Dépôt distinct',original:'Récit',desired:'Demande',consent:{},contact:{first:'Samira',last:'Bernard',phone:'+33612345678',relationship:'Parent',contact:true}});
+  const r=await bulk('/api/submit',null,{key:uid(),school,category:'Autre',title:'Dépôt distinct',original:'Récit',desired:'Demande',consent:{},contact:{first:'Samira',last:'Bernard',phone:'+33612345678',relationship:'Parent d’élève',contact:true}});
   assert.equal(r.status,201,JSON.stringify(r.body));assert.equal(r.headers.get('set-cookie'),null);
   await expect(bulk('/api/parent/dashboard'),403);
   await expect(verify(r.body.reference),409);

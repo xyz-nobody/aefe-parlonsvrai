@@ -1,3 +1,4 @@
+import { parentRelationship,schoolRelationships } from '../relationships';
 import { z } from 'zod';
 import { authAction,AuthActionError,hostedCallback,type AuthActionConfig } from './authaction';
 import { bytes,digest,equal,mac,normalizeContactKey,now,password,phone,seal,token,totp,unseal } from './security';
@@ -438,12 +439,16 @@ async function whatsappSession(env:Env,parent:string|null,account:string|null,se
   return new Response(null,{status:303,headers});
 }
 
+const studentSchema=z.object({first:optional(80),last:optional(80),className:optional(60)});
 const contactSchema=z.object({first:clean(80),last:clean(80),phone:clean(40),relationship:clean(200),contact:z.literal(true)});
 async function submit(req:Request,env:Env,path:string,input:Input,actor:Actor) {
   must(!actor||actor.role==='parent');
   must(!requiresWhatsApp(env)||actor?.whatsapp,'Connectez-vous avec WhatsApp avant d’envoyer votre demande.',401);
   const db=env.DB;
-  const b=await input(z.object({key:uuid,contact:contactSchema.optional(),proof:optional(3000),school:uuid.optional(),category:z.enum(caseCategories).optional(),title:clean(180).optional(),original:text.optional(),desired:text.optional(),consent:selection.optional(),request:uuid.optional(),abbreviated:z.boolean().default(false),relationship:optional(200)}));
+  const b=await input(z.object({key:uuid,contact:contactSchema.optional(),proof:optional(3000),school:uuid.optional(),category:z.enum(caseCategories).optional(),title:clean(180).optional(),original:text.optional(),desired:text.optional(),consent:selection.optional(),request:uuid.optional(),abbreviated:z.boolean().default(false),relationship:z.enum(schoolRelationships).optional(),student:studentSchema.optional()}));
+  const relationship=b.relationship??b.contact?.relationship;
+  const student=b.student&&Object.values(b.student).some(Boolean)?b.student:null;
+  must(!student||(path==='/api/submit'&&relationship===parentRelationship),'Les informations sur l’enfant sont réservées aux doléances déposées par un parent d’élève.',422);
   const key=await digest(path+':'+(actor?.id??'public')+':'+b.key);
   const existing=await one(db,'SELECT reference FROM idempotency WHERE id=?',key);
   if(existing) return json({reference:existing.reference});
@@ -480,10 +485,10 @@ async function submit(req:Request,env:Env,path:string,input:Input,actor:Actor) {
         ON CONFLICT(request_id,parent_id) DO UPDATE SET active=1,abbreviated=excluded.abbreviated`,item.id,parent,c?.first&&c?.last?c.first+' '+[...c.last][0]+'.':null));
     }
   } else {
-    must(b.school&&b.category&&b.title&&b.original&&b.desired&&b.consent,'Complétez les champs du dossier.',422);
+    must(b.school&&b.category&&b.title&&b.original&&b.desired&&b.consent&&schoolRelationships.some(choice=>choice===relationship),'Complétez les champs du dossier.',422);
     await verifySchool(db,b.school);
-    writes.push(put(db,`INSERT INTO requests(id,parent_id,school_id,category,title,original,desired,relationship,contact_confirmed,parent_verified,publication) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-      reference,parent,b.school,b.category,b.title,b.original,b.desired,b.contact?.relationship||(b.relationship||'Parent déclaré'),+!!actor,+!!actor?.verified,b.consent.public?'proposed':'private'));
+    writes.push(put(db,`INSERT INTO requests(id,parent_id,school_id,category,title,original,desired,relationship,contact_confirmed,parent_verified,publication,student_details) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+      reference,parent,b.school,b.category,b.title,b.original,b.desired,relationship,+!!actor,+!!actor?.verified,b.consent.public?'proposed':'private',student?await seal(env.CONTACT_KEY,student):null));
     writes.push(...await consentWrites(db,'case',reference,parent,b.school,b.consent));
   }
   const queued=path==='/api/support'&&!actor?.verified;
@@ -497,6 +502,10 @@ async function submit(req:Request,env:Env,path:string,input:Input,actor:Actor) {
   if(queued) reference=(await one(db,'SELECT reference FROM idempotency WHERE id=?',key))?.reference??reference;
   return json({reference},201);
 }
+async function privateStudentDetails(env:Env,row:Row) {
+  row.student=row.student_details?await unseal(env.CONTACT_KEY,row.student_details):null;
+  delete row.student_details;
+}
 const party=z.object({name:clean(180),email:z.union([z.email().max(254),z.literal('')]).optional().default('')});
 async function parentRoutes(env:Env,req:Request,path:string,input:Input,parent:string) {
   const db=env.DB, method=req.method;
@@ -506,7 +515,10 @@ async function parentRoutes(env:Env,req:Request,path:string,input:Input,parent:s
       all(db,`SELECT r.*,e.name school FROM outreach r JOIN schools e ON e.id=r.school_id WHERE r.parent_id=? ORDER BY r.sent DESC`,parent),
       all(db,`SELECT s.request_id,s.active,COALESCE(v.title,'Doléance retirée') title FROM supports s JOIN requests r ON r.id=s.request_id LEFT JOIN versions v ON ${publicWhere('case')} AND ${publicVersion('case')} WHERE s.parent_id=?`,parent)
     ]);
-    for(const item of cases) item.complements=await all(db,'SELECT body,created_at FROM complements WHERE request_id=? ORDER BY rowid',item.id);
+    for(const item of cases) {
+      await privateStudentDetails(env,item);
+      item.complements=await all(db,'SELECT body,created_at FROM complements WHERE request_id=? ORDER BY rowid',item.id);
+    }
     for(const item of outreach) {
       item.parties=await unseal(env.CONTACT_KEY,item.parties);
       item.events=await all(db,`SELECT x.*,(SELECT rating FROM ratings t WHERE t.event_id=x.id ORDER BY rowid DESC LIMIT 1) rating
@@ -698,7 +710,10 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
           row.events=await all(db,`SELECT x.*,(SELECT rating FROM ratings t WHERE t.event_id=x.id ORDER BY rowid DESC LIMIT 1) rating FROM events x WHERE x.outreach_id=? ORDER BY x.date DESC,x.rowid DESC`,row.id);
           row.event_revisions=await all(db,'SELECT h.* FROM event_revisions h JOIN events e ON e.id=h.event_id WHERE e.outreach_id=? ORDER BY h.id DESC',row.id);
         }
-        if(key==='cases') row.complements=await all(db,'SELECT body,created_at FROM complements WHERE request_id=?',row.id);
+        if(key==='cases') {
+          await privateStudentDetails(env,row);
+          row.complements=await all(db,'SELECT body,created_at FROM complements WHERE request_id=?',row.id);
+        }
       }
       data[key]=rows;
     }
@@ -852,7 +867,7 @@ async function admin(env:Env,req:Request,path:string,input:Input,account:string)
       put(db,'DELETE FROM parent_schools WHERE parent_id=?',b.id),
       put(db,'UPDATE supports SET active=0,abbreviated=NULL WHERE parent_id=?',b.id),
       put(db,"UPDATE support_queue SET abbreviated=0,state='refused' WHERE parent_id=?",b.id),
-      put(db,"UPDATE requests SET title='Dossier effacé',original='',desired='',relationship='',publication='withdrawn',verification='refused' WHERE parent_id=?",b.id),
+      put(db,"UPDATE requests SET title='Dossier effacé',original='',desired='',relationship='',student_details=NULL,publication='withdrawn',verification='refused' WHERE parent_id=?",b.id),
       put(db,"UPDATE outreach SET subject='Démarche effacée',summary='',parties='',publication='withdrawn',verification='refused',stats_revision=NULL WHERE parent_id=?",b.id),
       put(db,"UPDATE versions SET title='Version effacée',body='',details='',snapshot=NULL,withdrawn_at=CURRENT_TIMESTAMP WHERE "+filter,b.id,b.id),
       put(db,"UPDATE consents SET granted=0,changed_at=CURRENT_TIMESTAMP WHERE "+filter,b.id,b.id),

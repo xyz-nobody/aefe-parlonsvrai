@@ -92,7 +92,7 @@ test('Le retour hébergé refuse un jeton signé avec un nonce différent',async
 });
 
 test('Le dépôt exige WhatsApp sans captcha en production et la session donne accès au suivi',async()=>{
-  const body={key:randomUUID(),school,category:'Autre',title:'Doléance',original:'Un fait',desired:'Un changement',relationship:'Parent',consent:{public:true}};
+  const body={key:randomUUID(),school,category:'Autre',title:'Doléance',original:'Un fait',desired:'Un changement',relationship:'Parent d’élève',student:{first:'Prénom privé',last:'Nom privé',className:'5e A'},consent:{public:true}};
   assert.equal((await request('/submit',body)).status,401);
   const attempt=await start();
   assert.equal(attempt.status,200,JSON.stringify(attempt.json));
@@ -113,10 +113,14 @@ test('Le dépôt exige WhatsApp sans captcha en production et la session donne a
   assert.equal((await finish(attempt)).headers.get('Location'),'/suivi?wa_error=retry');
   const me=(await request('/session',undefined,session)).json;
   assert.equal(me.role,'parent');assert.equal(me.whatsapp,true);assert.equal(me.verified,false);
+  assert.equal((await request('/submit',{...body,key:randomUUID(),relationship:'Élève'},session)).status,422);
   assert.equal((await request('/submit',body,session)).status,201);
   const state=(await request('/parent/dashboard',undefined,session)).json;
   assert.equal(state.cases.length,1);
   assert.equal(state.cases[0].publication,'proposed');
+  assert.deepEqual(state.cases[0].student,body.student);
+  assert.equal(state.cases[0].student_details,undefined);
+  assert.doesNotMatch((await one('SELECT student_details FROM requests WHERE id=?',state.cases[0].id)).student_details,/Prénom privé|Nom privé|5e A/);
   assert.equal((await request('/cases')).json.total,0);
   assert.equal((await one('SELECT COUNT(*) FROM whatsapp_parent_identities'))['COUNT(*)'],1);
 });

@@ -1,8 +1,9 @@
+import { parentRelationship,schoolRelationships } from '../relationships';
 import { WhatsAppSignIn } from './whatsapp-signin';
 import { useState,type FormEvent } from 'react';
 import { Challenge,ConsentFields,Field,Load,Page,SchoolPicker,Select,WhatsApp,caseCategories,channels,dateLabel,emptyConsent,eventTypes,follow,formData,meetings,nature,publication,ratings,useConfig,useData,useMutation,verification,type Row } from './common';
 
-function ContactFields({values}:{values:Row}) {return <><div className="grid two"><Field label="Prénom"><input name="first" defaultValue={values.first} autoComplete="given-name" required maxLength={80}/></Field><Field label="Nom"><input name="last" defaultValue={values.last} autoComplete="family-name" required maxLength={80}/></Field></div><Field label="Numéro WhatsApp au format international"><input name="phone" defaultValue={values.phone} type="tel" autoComplete="tel" placeholder="+33 …" required/></Field><Field label="Votre lien avec l’établissement"><input name="relationship" defaultValue={values.relationship} required placeholder="Parent d’un élève scolarisé dans l’établissement"/></Field><label className="check"><input type="checkbox" name="contact" defaultChecked={values.contact==='on'} required/>J’accepte que l’équipe me contacte en privé pour vérifier ma demande.</label></>;}
+function ContactFields({values}:{values:Row}) {return <><div className="grid two"><Field label="Prénom"><input name="first" defaultValue={values.first} autoComplete="given-name" required maxLength={80}/></Field><Field label="Nom"><input name="last" defaultValue={values.last} autoComplete="family-name" required maxLength={80}/></Field></div><Field label="Numéro WhatsApp au format international"><input name="phone" defaultValue={values.phone} type="tel" autoComplete="tel" placeholder="+33 …" required/></Field><label className="check"><input type="checkbox" name="contact" defaultChecked={values.contact==='on'} required/>J’accepte que l’équipe me contacte en privé pour vérifier ma demande.</label></>;}
 export function Deposit({support=false}:{support?:boolean}) {
   const session=useData('/session');
   const config=useConfig();
@@ -12,16 +13,21 @@ export function Deposit({support=false}:{support?:boolean}) {
 }
 function DepositForm({parent,verified,whatsapp,support}:{parent:boolean;verified:boolean;whatsapp:boolean;support:boolean}) {
   const [step,setStep]=useState(0),[values,setValues]=useState<Row>({}),[school,setSchool]=useState('');
+  const [relationship,setRelationship]=useState('');
   const [consent,setConsent]=useState(emptyConsent),[proof,setProof]=useState(''),[attempt,retry]=useState(0);
   const [key]=useState(()=>crypto.randomUUID()),[result,done]=useState('');
   const request=new URLSearchParams(location.search).get('dossier');
   const m=useMutation();
   async function submit(e:FormEvent<HTMLFormElement>) {
     const next:Row={...values,...(step===0&&support?{abbreviated:''}:{}),...formData(e)};
+    if(relationship!==parentRelationship) {
+      delete next.studentFirst; delete next.studentLast; delete next.studentClass;
+    }
     setValues(next);
     if(step<(support?1:3)){setStep(step+1);return;}
     const contact=parent?undefined:{first:next.first,last:next.last,phone:next.phone,relationship:next.relationship,contact:next.contact==='on'};
-    const body=support?{request,school:school||undefined,contact,proof,key,abbreviated:next.abbreviated==='on'}:{...next,contact,school,consent,proof,key};
+    const {studentFirst,studentLast,studentClass,...fields}=next;
+    const body=support?{request,school:school||undefined,contact,proof,key,abbreviated:next.abbreviated==='on'}:{...fields,contact,school,consent,proof,key,student:relationship===parentRelationship?{first:studentFirst,last:studentLast,className:studentClass}:undefined};
     await m.send(support?'/support':'/submit',body,r=>done(r.reference));
     retry(n=>n+1);
   }
@@ -30,10 +36,15 @@ function DepositForm({parent,verified,whatsapp,support}:{parent:boolean;verified
   return <Page title={title} intro={support?'Un soutien vérifié par parent et par doléance. Le soutien est ouvert aux familles du réseau.':'Sans inscription, sans email et sans mot de passe. Vous décidez qui peut voir une version préparée.'}>
     <form className="card form" onSubmit={submit}>
     <p className="eyebrow">ÉTAPE {step+1} SUR {support?2:4}</p>
-    {<fieldset className="step-fields" hidden={step!==0} disabled={step!==0}><h2>{verified&&support?'Votre soutien':'Votre établissement'}</h2>{!(verified&&support)&&<SchoolPicker value={school} change={s=>{setSchool(s);setConsent(emptyConsent());}}/>}{!parent&&<ContactFields values={values}/>}{whatsapp&&!support&&<Field label="Votre lien avec l’établissement"><input name="relationship" required maxLength={200} defaultValue={values.relationship}/></Field>}{support&&!whatsapp&&<label className="check"><input type="checkbox" name="abbreviated" defaultChecked={values.abbreviated==='on'}/>Autoriser l’affichage de mon identité abrégée (prénom et initiale du nom). Elle peut être reconnue dans une petite communauté.</label>}</fieldset>}
+    {<fieldset className="step-fields" hidden={step!==0} disabled={step!==0}><h2>{verified&&support?'Votre soutien':'Votre établissement'}</h2>{!(verified&&support)&&<SchoolPicker value={school} change={s=>{setSchool(s);setConsent(emptyConsent());}}/>}{!parent&&<ContactFields values={values}/>}{(!support||!parent)&&<Field label="Votre lien avec l’établissement"><Select name="relationship" required placeholder="Choisir" options={Object.fromEntries(schoolRelationships.map(label=>[label,label]))} value={relationship} onChange={setRelationship}/></Field>}
+      {!support&&relationship===parentRelationship&&<>
+        <p className="muted">Informations facultatives, réservées à votre dossier privé et à l’équipe habilitée.</p>
+        <div className="grid two"><Field label="Prénom de l’enfant"><input name="studentFirst" maxLength={80} defaultValue={values.studentFirst}/></Field><Field label="Nom de l’enfant"><input name="studentLast" maxLength={80} defaultValue={values.studentLast}/></Field></div>
+        <Field label="Classe de l’enfant"><input name="studentClass" maxLength={60} defaultValue={values.studentClass}/></Field>
+      </>}{support&&!whatsapp&&<label className="check"><input type="checkbox" name="abbreviated" defaultChecked={values.abbreviated==='on'}/>Autoriser l’affichage de mon identité abrégée (prénom et initiale du nom). Elle peut être reconnue dans une petite communauté.</label>}</fieldset>}
     {!support&&step===1&&<><h2>Décrire la doléance</h2><p>Évitez les noms d’enfants, les coordonnées de tiers et les informations sensibles inutiles.</p><Field label="Titre"><input name="title" required maxLength={180} defaultValue={values.title}/></Field><Field label="Catégorie"><select name="category" required defaultValue={values.category??''}><option value="">Choisir</option>{caseCategories.map(c=><option key={c}>{c}</option>)}</select></Field><Field label="Faits, dates ou période"><textarea name="original" rows={6} required maxLength={12000} defaultValue={values.original}/></Field><Field label="Changement ou réponse souhaitée"><textarea name="desired" rows={3} required maxLength={12000} defaultValue={values.desired}/></Field></>}
     {!support&&step===2&&<ConsentFields school={school} value={consent} change={setConsent}/>}
-    {step===(support?1:3)&&<><h2>Vérifier avant l’envoi</h2>{!support&&<><p><strong>{values.title}</strong> · {values.category}</p><p className="preline">{values.original}</p><p className="preline">{values.desired}</p><p>{consent.associations.length} association(s) sélectionnée(s){consent.press?' · journalistes':''}{consent.elected?' · élus de la République':''}{consent.official?' · fonctionnaires':''}{consent.public?' · proposition de publication':''}.</p><p>Vous et l’équipe pouvez voir le dossier original. Les destinataires sélectionnés pourront voir une version expurgée après vérification. La publication exige votre approbation et la validation de l’équipe.</p></>}{!parent&&<><p>Contact privé · {values.first} {values.last} · {values.phone}</p><Challenge change={setProof} attempt={attempt}/></>}</>}
+    {step===(support?1:3)&&<><h2>Vérifier avant l’envoi</h2>{!support&&<><p><strong>{values.title}</strong> · {values.category}</p><p>{relationship}</p>{[values.studentFirst,values.studentLast,values.studentClass].some(Boolean)&&<p>Informations privées sur l’enfant · {[values.studentFirst,values.studentLast].filter(Boolean).join(' ')} {values.studentClass&&' · '+values.studentClass}</p>}<p className="preline">{values.original}</p><p className="preline">{values.desired}</p><p>{consent.associations.length} association(s) sélectionnée(s){consent.press?' · journalistes':''}{consent.elected?' · élus de la République':''}{consent.official?' · fonctionnaires':''}{consent.public?' · proposition de publication':''}.</p><p>Vous et l’équipe pouvez voir le dossier original. Les destinataires sélectionnés pourront voir une version expurgée après vérification. La publication exige votre approbation et la validation de l’équipe.</p></>}{!parent&&<><p>Contact privé · {values.first} {values.last} · {values.phone}</p><Challenge change={setProof} attempt={attempt}/></>}</>}
     <div className="buttons">{step>0&&<button type="button" className="secondary" onClick={()=>setStep(step-1)}>Étape précédente</button>}<button className="primary" disabled={m.busy}>{step===(support?1:3)?(support?'Confirmer mon soutien':'Envoyer la doléance'):'Continuer'}</button></div>{m.status}</form>
   </Page>;
 }
@@ -82,7 +93,7 @@ function Record({r,kind,refresh}:{r:Row;kind:string;refresh:()=>void}){
   const [eventToEdit,setEventToEdit]=useState('');
   const oldEvent=r.events?.find((e:Row)=>e.id===eventToEdit);
   return <details className="record"><summary>{r.title??r.subject} · {r.school}</summary><p>{verification[r.verification]} · {publication[r.publication]} {r.followup&&'· '+follow[r.followup]} · actualisé le {dateLabel(r.updated_at)}</p><p className="preline">{r.original??r.summary}</p>{r.desired&&<p className="preline">{r.desired}</p>}<p className="muted">Référence {r.id}</p>
-    {kind==='case'&&<><h3>Compléments</h3>{r.complements.map((c:Row,i:number)=><p className="preline" key={i}>{dateLabel(c.created_at)} · {c.body}</p>)}<form className="form" onSubmit={e=>send('complement',formData(e))}><Field label="Ajouter un complément privé"><textarea name="body" required/></Field><button className="secondary">Enregistrer le complément</button></form></>}
+    {kind==='case'&&<>{r.relationship&&<p>Lien avec l’établissement · {r.relationship}</p>}{r.student&&<p>Informations privées sur l’enfant · {[r.student.first,r.student.last].filter(Boolean).join(' ')} {r.student.className&&' · '+r.student.className}</p>}<h3>Compléments</h3>{r.complements.map((c:Row,i:number)=><p className="preline" key={i}>{dateLabel(c.created_at)} · {c.body}</p>)}<form className="form" onSubmit={e=>send('complement',formData(e))}><Field label="Ajouter un complément privé"><textarea name="body" required/></Field><button className="secondary">Enregistrer le complément</button></form></>}
     {kind==='outreach'&&<><h3>Journal de la démarche</h3><p>Envoi le {dateLabel(r.sent)} · {nature[r.nature]??cfg.natures?.[r.nature]??r.nature} · {channels[r.channel]}</p><details><summary>Coordonnées privées de l’échange</summary>{Object.entries(r.parties).map(([key,value])=><p key={key}>{key.toUpperCase()} · {([value].flat() as Row[]).map((p:Row)=>[p.name,p.email].filter(Boolean).join(' · ')).join(', ')}</p>)}</details>
       {r.events.map((e:Row)=><div className="listline" key={e.id}><strong>{eventTypes[e.type]} · {dateLabel(e.date)}</strong><span>{e.service}</span><p>{e.summary}</p></div>)}
       <Field label="Ajouter ou corriger un événement"><Select options={Object.fromEntries(r.events.map((e:Row)=>[e.id,eventTypes[e.type]+' · '+dateLabel(e.date)]))} value={eventToEdit} onChange={setEventToEdit} placeholder="Nouvel événement"/></Field>
