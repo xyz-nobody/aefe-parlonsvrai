@@ -118,6 +118,20 @@ p {
   color:var(--coral-dark);
 }
 
+.top-actions {
+  display:grid;
+  gap:.3rem;
+  min-width:0;
+}
+
+.top-actions .button {
+  min-height:34px;
+  padding:.3rem .65rem;
+  font-size:.78rem;
+  line-height:1.2;
+  text-align:center;
+}
+
 .hero {
   background:linear-gradient(115deg,#102947,#162f52 68%,#244b73);
   color:#fff;
@@ -718,7 +732,7 @@ code {
   }
   .top {
     display:grid;
-    grid-template-columns:1fr auto;
+    grid-template-columns:auto minmax(0,1fr);
     padding:.7rem 0;
     gap:.6rem;
   }
@@ -730,9 +744,10 @@ code {
     border-top:1px solid var(--line);
     padding-top:.7rem;
   }
-  .top-action {
-    min-height:38px;
-    padding:.4rem .65rem;
+  .top-actions {
+    justify-self:end;
+    width:max-content;
+    max-width:100%;
   }
   .hero-grid,.detail,.two,.three,.footer {
     grid-template-columns:1fr;
