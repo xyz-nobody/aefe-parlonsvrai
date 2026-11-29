@@ -41,6 +41,10 @@ const run = (db:D1Database,q:string,...args:unknown[]) => put(db,q,...args).run(
 class Failure extends Error {
   constructor(public status:number,message:string,readonly headers?:HeadersInit) { super(message); }
 }
+function databaseErrorDetail(error:unknown) {
+  return error instanceof Error ? error.message+(error.cause instanceof Error?' '+error.cause.message:'') : '';
+}
+const missingDatabaseSchema=(detail:string)=>/no such table|no such column|has no column named/i.test(detail);
 function must(condition:unknown,message='Accès indisponible.',status=403): asserts condition {
   if (!condition) throw new Failure(status,message);
 }
@@ -366,9 +370,8 @@ async function startHostedSignIn(env:Env,req:Request,input:Input,actor:Actor,ses
     await run(env.DB,`INSERT INTO whatsapp_hosted_signins(browser_hash,state_hash,verifier,expires,purpose,return_to,session_hash,support_request_id)
       VALUES(?,?,?,?,?,?,?,?)`,await digest(browser),await digest(state),verifier,now()+age,purpose,target,sessionHash,supportRequest??null);
   } catch(error) {
-    const cause=error instanceof Error && error.cause instanceof Error ? error.cause.message : '';
-    const detail=error instanceof Error ? error.message+' '+cause : '';
-    if(/no such table|no such column|has no column named/i.test(detail)) {
+    const detail=databaseErrorDetail(error);
+    if(missingDatabaseSchema(detail)) {
       throw new Failure(503,'La base du Worker ne dispose pas du schéma WhatsApp attendu. Référence : WA-D1-SCHEMA.');
     }
     if(/constraint failed|SQLITE_CONSTRAINT/i.test(detail)) {
@@ -533,7 +536,8 @@ async function submit(req:Request,env:Env,path:string,input:Input,actor:Actor) {
     if(actor) {
       must(b.applicant,'Indiquez votre prénom et votre nom.',422);
       const profile=lookup(await one(db,'SELECT contact FROM parents WHERE id=? AND active=1',parent));
-      const contact=await unseal(env.CONTACT_KEY,profile.contact);
+      const contact=await unseal(env.CONTACT_KEY,profile.contact).catch(()=>null);
+      must(contact,'Les coordonnées privées de ce compte sont indisponibles. Contactez l’équipe. Référence : DEPOT-CONTACT.',503);
       writes.push(put(db,'UPDATE parents SET contact=? WHERE id=? AND active=1',
         await seal(env.CONTACT_KEY,{...contact,...b.applicant}),parent));
     }
@@ -1299,6 +1303,9 @@ export default {
       if(path===hostedCallback&&req.method==='GET') response=hostedFailure(env,'/suivi',e);
       else if(e instanceof Failure) response=json({error:e.message},e.status,e.headers);
       else if(e instanceof z.ZodError) response=json({error:'Vérifiez les champs indiqués.',fields:e.issues.map(x=>x.path.join('.'))},422);
+      else if(isApi&&missingDatabaseSchema(databaseErrorDetail(e))) {
+        response=json({error:'La base de données doit être mise à jour avant de poursuivre. Référence : D1-SCHEMA.'},503);
+      }
       else response=json({error:'Une erreur empêche cette opération. Réessayez ou contactez l’équipe.'},500);
     }
     const headers=new Headers(response.headers);

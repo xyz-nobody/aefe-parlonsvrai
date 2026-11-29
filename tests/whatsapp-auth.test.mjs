@@ -226,6 +226,13 @@ test('Une doléance en attente reste accessible dans le suivi avec une colonne o
     assert.equal(item.verification,'pending');
     assert.equal(item.private_details_unavailable,true);
     assert.equal(item.student_details,undefined);
+    const failed=await request('/submit',{key:randomUUID(),school,category:'Autre',title:'Dépôt sans migration',
+      original:'Un fait',desired:'Une réponse',relationship:'Parent d’élève',applicant:{first:'Camille',last:'Nom du déclarant'},
+      consent:{public:true},confirmPublicSubmission:true},session);
+    assert.equal(failed.status,503);
+    assert.match(failed.json.error,/D1-SCHEMA/);
+    assert.equal(await one("SELECT id FROM requests WHERE title='Dépôt sans migration'"),null);
+    assert.match((await request('/cases')).json.error,/D1-SCHEMA/);
   } finally {
     await run('ALTER TABLE versions ADD COLUMN public_first_name TEXT');
     await run('UPDATE requests SET student_details=? WHERE id=?',pending.student_details,pending.id);
